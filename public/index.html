@@ -217,6 +217,9 @@
     let ws = null;
     let myName = '';
     let isPolite = false;
+    let lastCredentials = null;
+    let pingTimer = null;
+    let reconnectTimer = null;
 
     // WebRTC durumu
     let pc = null;
@@ -442,8 +445,13 @@
           setConnState('connected', 'WebRTC: Doğrudan Bağlı');
         } else if (pc.connectionState === 'connecting') {
           setConnState('connecting', 'WebRTC: Bağlanıyor...');
-        } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+        } else if (pc.connectionState === 'disconnected') {
           setConnState('disconnected', 'WebRTC: Bağlantı Koptu');
+        } else if (pc.connectionState === 'failed') {
+          setConnState('disconnected', 'WebRTC: Bağlantı Koptu');
+          if (typeof pc.restartIce === 'function') {
+            pc.restartIce();
+          }
         }
       };
 
@@ -609,34 +617,61 @@
       }
     });
 
-    loginForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      loginError.textContent = '';
+    function connectWebSocket(isReconnect = false) {
+      if (!lastCredentials) return;
 
-      const name = document.getElementById('name-input').value.trim();
-      const password = document.getElementById('pass-input').value;
+      clearInterval(pingTimer);
+      pingTimer = null;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
 
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${protocol}//${location.host}`);
 
       ws.addEventListener('open', () => {
-        ws.send(JSON.stringify({ type: 'join', name, password }));
+        ws.send(JSON.stringify({
+          type: 'join',
+          name: lastCredentials.name,
+          password: lastCredentials.password,
+        }));
+
+        clearInterval(pingTimer);
+        pingTimer = setInterval(() => {
+          if (ws && ws.readyState === 1) {
+            ws.send(JSON.stringify({ type: 'ping' }));
+          }
+        }, 20000);
       });
 
       ws.addEventListener('message', (event) => {
         const msg = JSON.parse(event.data);
 
+        if (msg.type === 'pong') {
+          return;
+        }
         if (msg.type === 'error') {
+          if (!isReconnect) {
+            lastCredentials = null;
+          }
           loginError.textContent = msg.message;
           return;
         }
         if (msg.type === 'joined') {
           myName = msg.name;
           isPolite = msg.polite;
+          if (Array.isArray(msg.iceServers) && msg.iceServers.length) {
+            rtcConfig.iceServers = msg.iceServers;
+          }
+          onlineStatus.classList.remove('is-offline');
+          if (msg.reconnected) {
+            return;
+          }
+          if (msg.turnEnabled) {
+            addSystemMessage('Cloudflare TURN yedek kuryesi aktif.');
+          }
           localLabel.textContent = `${myName} (Sen)`;
           loginScreen.style.display = 'none';
           roomScreen.style.display = 'flex';
-          onlineStatus.classList.remove('is-offline');
           setChatOpen(!mobileQuery.matches);
           if (!mobileQuery.matches && isChatOpen) {
             chatInput.focus();
@@ -690,14 +725,30 @@
       });
 
       ws.addEventListener('close', () => {
-        stopScreenShare();
-        resetPeerConnection();
-        if (roomScreen.style.display === 'flex') {
+        clearInterval(pingTimer);
+        pingTimer = null;
+
+        if (lastCredentials && roomScreen.style.display === 'flex') {
+          onlineStatus.textContent = 'Yeniden bağlanıyor...';
+          onlineStatus.classList.add('is-offline');
+          clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(() => connectWebSocket(true), 2000);
+        } else if (roomScreen.style.display === 'flex') {
           addSystemMessage('Sunucu bağlantısı kesildi. Sayfayı yenileyip tekrar girebilirsin.');
           onlineStatus.textContent = 'Bağlantı Yok';
           onlineStatus.classList.add('is-offline');
         }
       });
+    }
+
+    loginForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      loginError.textContent = '';
+
+      const name = document.getElementById('name-input').value.trim();
+      const password = document.getElementById('pass-input').value;
+      lastCredentials = { name, password };
+      connectWebSocket(false);
     });
 
     chatForm.addEventListener('submit', (e) => {
