@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Watch Party</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh;
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Giriş Ekranı */
+    #login-screen {
+      margin: auto;
+      width: 100%;
+      max-width: 380px;
+      background: #1e293b;
+      padding: 2rem;
+      border-radius: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    }
+    #login-screen h1 { margin: 0 0 0.5rem; font-size: 1.5rem; }
+    #login-screen p { margin: 0 0 1.25rem; color: #94a3b8; font-size: 0.9rem; }
+    .field { margin-bottom: 1rem; }
+    .field label { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; color: #cbd5e1; }
+    .field input {
+      width: 100%;
+      padding: 0.7rem 0.85rem;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 0.95rem;
+    }
+    .btn {
+      width: 100%;
+      padding: 0.75rem;
+      border: none;
+      border-radius: 10px;
+      background: #3b82f6;
+      color: white;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: #2563eb; }
+    #login-error {
+      margin-top: 0.85rem;
+      color: #f87171;
+      font-size: 0.88rem;
+      min-height: 1.2rem;
+    }
+
+    /* Oda Ekranı */
+    #room-screen {
+      display: none;
+      flex: 1;
+      height: 100vh;
+      overflow: hidden;
+    }
+    .stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #020617;
+      padding: 0.85rem;
+      gap: 0.75rem;
+      min-width: 0;
+    }
+    .stage-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 0.25rem;
+    }
+    .stage-title { font-weight: 600; font-size: 1rem; color: #e2e8f0; }
+    .conn-badge {
+      font-size: 0.82rem;
+      padding: 0.3rem 0.75rem;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #94a3b8;
+    }
+
+    /* Sinema (Ekran Paylaşımı) Alanı */
+    #screen-box {
+      display: none;
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: #000;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    #screen-box video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+    }
+    .screen-overlay {
+      position: absolute;
+      bottom: 0.75rem;
+      left: 0.75rem;
+      right: 0.75rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      pointer-events: none;
+    }
+    .screen-overlay > * { pointer-events: auto; }
+    .screen-tools {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(15, 23, 42, 0.82);
+      padding: 0.35rem 0.65rem;
+      border-radius: 10px;
+    }
+    .screen-tools label { font-size: 0.8rem; color: #cbd5e1; }
+    .screen-tools input[type="range"] { width: 85px; cursor: pointer; }
+    .mini-btn {
+      padding: 0.35rem 0.65rem;
+      border: none;
+      border-radius: 8px;
+      background: #334155;
+      color: #f8fafc;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mini-btn:hover { background: #475569; }
+
+    /* Kamera Alanı */
+    .video-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 0.85rem;
+      align-items: center;
+      min-height: 0;
+    }
+    .stage.has-screen .video-grid {
+      flex: 0 0 150px;
+      grid-template-columns: repeat(2, minmax(160px, 260px));
+      justify-content: center;
+    }
+    .video-box {
+      position: relative;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 14px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      height: 100%;
+      max-height: 100%;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .video-box video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #020617;
+    }
+    .video-label {
+      position: absolute;
+      bottom: 0.5rem;
+      left: 0.5rem;
+      background: rgba(15, 23, 42, 0.78);
+      padding: 0.22rem 0.6rem;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      color: #e2e8f0;
+    }
+
+    .controls {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      padding: 0.7rem;
+      background: #0f172a;
+      border-radius: 14px;
+      border: 1px solid #1e293b;
+    }
+    .ctrl-btn {
+      padding: 0.62rem 1.05rem;
+      border: none;
+      border-radius: 10px;
+      background: #334155;
+      color: #f8fafc;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .ctrl-btn:hover { background: #475569; }
+    .ctrl-btn.primary { background: #16a34a; }
+    .ctrl-btn.primary:hover { background: #15803d; }
+    .ctrl-btn.share { background: #2563eb; }
+    .ctrl-btn.share:hover { background: #1d4ed8; }
+    .ctrl-btn.off { background: #dc2626; }
+    .ctrl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Sohbet Paneli */
+    .chat-panel {
+      width: 340px;
+      max-width: 100%;
+      background: #1e293b;
+      border-left: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+    }
+    .chat-header {
+      padding: 1rem;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+    }
+    .status-pill {
+      font-size: 0.8rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: #0f172a;
+      color: #4ade80;
+    }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+    .msg {
+      max-width: 85%;
+      padding: 0.6rem 0.85rem;
+      border-radius: 12px;
+      background: #334155;
+      align-self: flex-start;
+      word-break: break-word;
+    }
+    .msg.mine { background: #2563eb; align-self: flex-end; }
+    .msg-meta {
+      font-size: 0.72rem;
+      color: #cbd5e1;
+      margin-bottom: 0.2rem;
+      opacity: 0.85;
+    }
+    .msg-system {
+      align-self: center;
+      font-size: 0.8rem;
+      color: #94a3b8;
+      padding: 0.2rem 0.6rem;
+      text-align: center;
+    }
+    .chat-form {
+      display: flex;
+      gap: 0.5rem;
+      padding: 0.85rem;
+      border-top: 1px solid #334155;
+    }
+    .chat-form input {
+      flex: 1;
+      padding: 0.65rem 0.85rem;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 0.95rem;
+    }
+    .chat-form button {
+      padding: 0.65rem 1rem;
+      border: none;
+      border-radius: 10px;
+      background: #3b82f6;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="login-screen">
+    <h1>Watch Party</h1>
+    <p>Özel odaya katılmak için adını ve oda şifresini gir.</p>
+    <form id="login-form">
+      <div class="field">
+        <label for="name-input">Adın</label>
+        <input id="name-input" type="text" placeholder="Örn: Ali" required />
+      </div>
+      <div class="field">
+        <label for="pass-input">Oda Şifresi</label>
+        <input id="pass-input" type="password" placeholder="Şifre" required />
+      </div>
+      <button class="btn" type="submit">Odaya Gir</button>
+      <div id="login-error"></div>
+    </form>
+  </div>
+
+  <div id="room-screen">
+    <div class="stage" id="stage">
+      <div class="stage-top">
+        <span class="stage-title">Watch Party Sahnesi</span>
+        <span class="conn-badge" id="conn-badge">WebRTC: Bekleniyor</span>
+      </div>
+
+      <div id="screen-box">
+        <video id="screen-video" autoplay playsinline></video>
+        <div class="screen-overlay">
+          <span class="video-label" id="screen-label" style="position:static;">Ekran Paylaşımı</span>
+          <div class="screen-tools">
+            <label for="screen-volume" id="volume-label">Ses</label>
+            <input id="screen-volume" type="range" min="0" max="1" step="0.05" value="1" />
+            <button class="mini-btn" id="fullscreen-btn" type="button">Tam Ekran</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="video-grid">
+        <div class="video-box">
+          <video id="local-video" autoplay playsinline muted></video>
+          <span class="video-label" id="local-label">Sen</span>
+        </div>
+        <div class="video-box">
+          <video id="remote-video" autoplay playsinline></video>
+          <span class="video-label" id="remote-label">Karşı Taraf (Bekleniyor)</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="ctrl-btn primary" id="start-call-btn">Ses ve Kamerayı Aç</button>
+        <button class="ctrl-btn" id="toggle-mic-btn" disabled>Mikrofon: Açık</button>
+        <button class="ctrl-btn" id="toggle-cam-btn" disabled>Kamera: Açık</button>
+        <button class="ctrl-btn share" id="share-screen-btn">Ekran Paylaş</button>
+      </div>
+    </div>
+
+    <div class="chat-panel">
+      <div class="chat-header">
+        <span>Sohbet</span>
+        <span class="status-pill" id="online-status">0/2 Çevrimiçi</span>
+      </div>
+      <div id="messages"></div>
+      <form class="chat-form" id="chat-form">
+        <input id="chat-input" type="text" placeholder="Mesaj yaz..." autocomplete="off" />
+        <button type="submit">Gönder</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    let ws = null;
+    let myName = '';
+    let isPolite = false;
+
+    // WebRTC durumu
+    let pc = null;
+    let localStream = null;
+    let screenStream = null;
+    let screenSenders = [];
+    let remoteScreenStreamId = null;
+    const remoteStreams = new Map();
+    let makingOffer = false;
+    let ignoreOffer = false;
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+      ],
+    };
+
+    const loginScreen = document.getElementById('login-screen');
+    const roomScreen = document.getElementById('room-screen');
+    const stageEl = document.getElementById('stage');
+    const loginForm = document.getElementById('login-form');
+    const loginError = document.getElementById('login-error');
+    const onlineStatus = document.getElementById('online-status');
+    const connBadge = document.getElementById('conn-badge');
+    const messagesEl = document.getElementById('messages');
+    const chatForm = document.getElementById('chat-form');
+    const chatInput = document.getElementById('chat-input');
+
+    const localVideo = document.getElementById('local-video');
+    const remoteVideo = document.getElementById('remote-video');
+    const localLabel = document.getElementById('local-label');
+    const remoteLabel = document.getElementById('remote-label');
+
+    const screenBox = document.getElementById('screen-box');
+    const screenVideo = document.getElementById('screen-video');
+    const screenLabel = document.getElementById('screen-label');
+    const screenVolume = document.getElementById('screen-volume');
+    const volumeLabel = document.getElementById('volume-label');
+    const fullscreenBtn = document.getElementById('fullscreen-btn');
+
+    const startCallBtn = document.getElementById('start-call-btn');
+    const toggleMicBtn = document.getElementById('toggle-mic-btn');
+    const toggleCamBtn = document.getElementById('toggle-cam-btn');
+    const shareScreenBtn = document.getElementById('share-screen-btn');
+
+    function addSystemMessage(text) {
+      const div = document.createElement('div');
+      div.className = 'msg-system';
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function addChatMessage(sender, text, time) {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg' + (sender === myName ? ' mine' : '');
+
+      const meta = document.createElement('div');
+      meta.className = 'msg-meta';
+      meta.textContent = `${sender} • ${time}`;
+
+      const body = document.createElement('div');
+      body.textContent = text;
+
+      wrap.appendChild(meta);
+      wrap.appendChild(body);
+      messagesEl.appendChild(wrap);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function showScreenStage(stream, labelText, isOwnPreview) {
+      screenVideo.srcObject = stream;
+      screenVideo.muted = isOwnPreview;
+      screenLabel.textContent = labelText;
+      screenVolume.style.display = isOwnPreview ? 'none' : 'inline-block';
+      volumeLabel.style.display = isOwnPreview ? 'none' : 'inline-block';
+      screenBox.style.display = 'block';
+      stageEl.classList.add('has-screen');
+    }
+
+    function hideScreenStage() {
+      screenVideo.srcObject = null;
+      screenBox.style.display = 'none';
+      stageEl.classList.remove('has-screen');
+    }
+
+    function ensurePeerConnection() {
+      if (pc) return pc;
+
+      pc = new RTCPeerConnection(rtcConfig);
+
+      pc.onicecandidate = ({ candidate }) => {
+        if (candidate && ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'signal', candidate }));
+        }
+      };
+
+      pc.ontrack = ({ track, streams }) => {
+        const stream = streams[0] || new MediaStream([track]);
+        remoteStreams.set(stream.id, stream);
+
+        if (remoteScreenStreamId && stream.id === remoteScreenStreamId) {
+          showScreenStage(stream, screenLabel.textContent || 'Karşı Tarafın Ekranı', false);
+        } else {
+          remoteVideo.srcObject = stream;
+          remoteLabel.textContent = 'Karşı Taraf (Bağlı)';
+        }
+      };
+
+      pc.onnegotiationneeded = async () => {
+        try {
+          makingOffer = true;
+          await pc.setLocalDescription();
+          ws.send(JSON.stringify({ type: 'signal', description: pc.localDescription }));
+        } catch (err) {
+          console.error('Teklif gönderme hatası:', err);
+        } finally {
+          makingOffer = false;
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (!pc) return;
+        if (pc.connectionState === 'connected') {
+          connBadge.textContent = 'WebRTC: Doğrudan Bağlı';
+          connBadge.style.color = '#4ade80';
+        } else if (pc.connectionState === 'connecting') {
+          connBadge.textContent = 'WebRTC: Bağlanıyor...';
+          connBadge.style.color = '#facc15';
+        } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+          connBadge.textContent = 'WebRTC: Bağlantı Koptu';
+          connBadge.style.color = '#f87171';
+        }
+      };
+
+      return pc;
+    }
+
+    function resetPeerConnection() {
+      if (pc) {
+        pc.close();
+        pc = null;
+      }
+      screenSenders = [];
+      remoteStreams.clear();
+      remoteScreenStreamId = null;
+      remoteVideo.srcObject = null;
+      remoteLabel.textContent = 'Karşı Taraf (Bekleniyor)';
+      connBadge.textContent = 'WebRTC: Bekleniyor';
+      connBadge.style.color = '#94a3b8';
+      if (!screenStream) hideScreenStage();
+    }
+
+    function attachLocalTracks() {
+      if (!localStream) return;
+      ensurePeerConnection();
+      const existingTracks = pc.getSenders().map((s) => s.track);
+      for (const track of localStream.getTracks()) {
+        if (!existingTracks.includes(track)) {
+          pc.addTrack(track, localStream);
+        }
+      }
+    }
+
+    function attachScreenTracks() {
+      if (!screenStream) return;
+      ensurePeerConnection();
+      if (ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'screen-meta', streamId: screenStream.id, active: true }));
+      }
+      screenSenders = [];
+      for (const track of screenStream.getTracks()) {
+        screenSenders.push(pc.addTrack(track, screenStream));
+      }
+    }
+
+    function stopScreenShare() {
+      if (!screenStream) return;
+      for (const sender of screenSenders) {
+        if (pc) pc.removeTrack(sender);
+      }
+      screenSenders = [];
+      for (const track of screenStream.getTracks()) {
+        track.stop();
+      }
+      screenStream = null;
+      if (ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'screen-meta', active: false }));
+      }
+      hideScreenStage();
+      shareScreenBtn.textContent = 'Ekran Paylaş';
+      shareScreenBtn.classList.remove('off');
+      shareScreenBtn.classList.add('share');
+    }
+
+    async function handleSignal(msg) {
+      ensurePeerConnection();
+      try {
+        if (msg.description) {
+          const offerCollision =
+            msg.description.type === 'offer' &&
+            (makingOffer || pc.signalingState !== 'stable');
+
+          ignoreOffer = !isPolite && offerCollision;
+          if (ignoreOffer) return;
+
+          await pc.setRemoteDescription(msg.description);
+
+          if (msg.description.type === 'offer') {
+            await pc.setLocalDescription();
+            ws.send(JSON.stringify({ type: 'signal', description: pc.localDescription }));
+          }
+        } else if (msg.candidate) {
+          try {
+            await pc.addIceCandidate(msg.candidate);
+          } catch (err) {
+            if (!ignoreOffer) throw err;
+          }
+        }
+      } catch (err) {
+        console.error('Sinyal işleme hatası:', err);
+      }
+    }
+
+    startCallBtn.addEventListener('click', async () => {
+      if (localStream) return;
+
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      } catch {
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+          addSystemMessage('Kamera meşgul veya bulunamadı, sadece mikrofonla bağlanıldı.');
+        } catch {
+          addSystemMessage('Kamera ve mikrofon izni alınamadı.');
+          return;
+        }
+      }
+
+      localVideo.srcObject = localStream;
+      attachLocalTracks();
+
+      startCallBtn.textContent = 'Görüşme Aktif';
+      startCallBtn.disabled = true;
+      toggleMicBtn.disabled = !localStream.getAudioTracks().length;
+      toggleCamBtn.disabled = !localStream.getVideoTracks().length;
+      if (!localStream.getVideoTracks().length) {
+        toggleCamBtn.textContent = 'Kamera: Yok';
+      }
+    });
+
+    toggleMicBtn.addEventListener('click', () => {
+      const track = localStream?.getAudioTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      toggleMicBtn.textContent = track.enabled ? 'Mikrofon: Açık' : 'Mikrofon: Kapalı';
+      toggleMicBtn.classList.toggle('off', !track.enabled);
+    });
+
+    toggleCamBtn.addEventListener('click', () => {
+      const track = localStream?.getVideoTracks()[0];
+      if (!track) return;
+      track.enabled = !track.enabled;
+      toggleCamBtn.textContent = track.enabled ? 'Kamera: Açık' : 'Kamera: Kapalı';
+      toggleCamBtn.classList.toggle('off', !track.enabled);
+    });
+
+    shareScreenBtn.addEventListener('click', async () => {
+      if (screenStream) {
+        stopScreenShare();
+        return;
+      }
+
+      try {
+        screenStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { frameRate: 30 },
+          audio: true,
+        });
+      } catch {
+        return; // Kullanıcı iptal etti
+      }
+
+      screenStream.getVideoTracks()[0].onended = () => stopScreenShare();
+
+      showScreenStage(screenStream, `${myName} ekranını paylaşıyor (Sen)`, true);
+      attachScreenTracks();
+
+      shareScreenBtn.textContent = 'Paylaşımı Durdur';
+      shareScreenBtn.classList.remove('share');
+      shareScreenBtn.classList.add('off');
+    });
+
+    screenVolume.addEventListener('input', (e) => {
+      screenVideo.volume = Number(e.target.value);
+    });
+
+    fullscreenBtn.addEventListener('click', () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else {
+        screenBox.requestFullscreen().catch(() => {});
+      }
+    });
+
+    loginForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      loginError.textContent = '';
+
+      const name = document.getElementById('name-input').value.trim();
+      const password = document.getElementById('pass-input').value;
+
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${protocol}//${location.host}`);
+
+      ws.addEventListener('open', () => {
+        ws.send(JSON.stringify({ type: 'join', name, password }));
+      });
+
+      ws.addEventListener('message', (event) => {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type === 'error') {
+          loginError.textContent = msg.message;
+          return;
+        }
+        if (msg.type === 'joined') {
+          myName = msg.name;
+          isPolite = msg.polite;
+          localLabel.textContent = `${myName} (Sen)`;
+          loginScreen.style.display = 'none';
+          roomScreen.style.display = 'flex';
+          chatInput.focus();
+          return;
+        }
+        if (msg.type === 'presence') {
+          onlineStatus.textContent = `${msg.count}/2 Çevrimiçi`;
+          return;
+        }
+        if (msg.type === 'system') {
+          addSystemMessage(msg.text);
+          return;
+        }
+        if (msg.type === 'chat') {
+          addChatMessage(msg.sender, msg.text, msg.time);
+          return;
+        }
+        if (msg.type === 'peer-joined') {
+          if (localStream || screenStream) {
+            resetPeerConnection();
+            attachLocalTracks();
+            attachScreenTracks();
+          }
+          return;
+        }
+        if (msg.type === 'peer-left') {
+          resetPeerConnection();
+          return;
+        }
+        if (msg.type === 'screen-meta') {
+          if (msg.active) {
+            remoteScreenStreamId = msg.streamId;
+            screenLabel.textContent = `${msg.sharer} ekranını paylaşıyor`;
+            const existing = remoteStreams.get(msg.streamId);
+            if (existing) {
+              showScreenStage(existing, `${msg.sharer} ekranını paylaşıyor`, false);
+            }
+          } else {
+            remoteScreenStreamId = null;
+            if (!screenStream) hideScreenStage();
+          }
+          return;
+        }
+        if (msg.type === 'signal') {
+          handleSignal(msg);
+        }
+      });
+
+      ws.addEventListener('close', () => {
+        stopScreenShare();
+        resetPeerConnection();
+        if (roomScreen.style.display === 'flex') {
+          addSystemMessage('Sunucu bağlantısı kesildi. Sayfayı yenileyip tekrar girebilirsin.');
+          onlineStatus.textContent = 'Bağlantı Yok';
+        }
+      });
+    });
+
+    chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = chatInput.value.trim();
+      if (!text || !ws || ws.readyState !== 1) return;
+
+      ws.send(JSON.stringify({ type: 'chat', text }));
+      chatInput.value = '';
+    });
+  </script>
+</body>
+</html>
