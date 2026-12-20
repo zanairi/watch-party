@@ -2,364 +2,215 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#09090b" />
   <title>Watch Party</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      height: 100vh;
-      background: #0f172a;
-      color: #f8fafc;
-      font-family: system-ui, -apple-system, sans-serif;
-      display: flex;
-      flex-direction: column;
-    }
-
-    /* Giriş Ekranı */
-    #login-screen {
-      margin: auto;
-      width: 100%;
-      max-width: 380px;
-      background: #1e293b;
-      padding: 2rem;
-      border-radius: 16px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
-    }
-    #login-screen h1 { margin: 0 0 0.5rem; font-size: 1.5rem; }
-    #login-screen p { margin: 0 0 1.25rem; color: #94a3b8; font-size: 0.9rem; }
-    .field { margin-bottom: 1rem; }
-    .field label { display: block; margin-bottom: 0.35rem; font-size: 0.85rem; color: #cbd5e1; }
-    .field input {
-      width: 100%;
-      padding: 0.7rem 0.85rem;
-      border-radius: 10px;
-      border: 1px solid #334155;
-      background: #0f172a;
-      color: #f8fafc;
-      font-size: 0.95rem;
-    }
-    .btn {
-      width: 100%;
-      padding: 0.75rem;
-      border: none;
-      border-radius: 10px;
-      background: #3b82f6;
-      color: white;
-      font-size: 1rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .btn:hover { background: #2563eb; }
-    #login-error {
-      margin-top: 0.85rem;
-      color: #f87171;
-      font-size: 0.88rem;
-      min-height: 1.2rem;
-    }
-
-    /* Oda Ekranı */
-    #room-screen {
-      display: none;
-      flex: 1;
-      height: 100vh;
-      overflow: hidden;
-    }
-    .stage {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      background: #020617;
-      padding: 0.85rem;
-      gap: 0.75rem;
-      min-width: 0;
-    }
-    .stage-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 0 0.25rem;
-    }
-    .stage-title { font-weight: 600; font-size: 1rem; color: #e2e8f0; }
-    .conn-badge {
-      font-size: 0.82rem;
-      padding: 0.3rem 0.75rem;
-      border-radius: 999px;
-      background: #1e293b;
-      color: #94a3b8;
-    }
-
-    /* Sinema (Ekran Paylaşımı) Alanı */
-    #screen-box {
-      display: none;
-      position: relative;
-      flex: 1;
-      min-height: 0;
-      background: #000;
-      border: 1px solid #334155;
-      border-radius: 14px;
-      overflow: hidden;
-    }
-    #screen-box video {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      background: #000;
-    }
-    .screen-overlay {
-      position: absolute;
-      bottom: 0.75rem;
-      left: 0.75rem;
-      right: 0.75rem;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.75rem;
-      pointer-events: none;
-    }
-    .screen-overlay > * { pointer-events: auto; }
-    .screen-tools {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      background: rgba(15, 23, 42, 0.82);
-      padding: 0.35rem 0.65rem;
-      border-radius: 10px;
-    }
-    .screen-tools label { font-size: 0.8rem; color: #cbd5e1; }
-    .screen-tools input[type="range"] { width: 85px; cursor: pointer; }
-    .mini-btn {
-      padding: 0.35rem 0.65rem;
-      border: none;
-      border-radius: 8px;
-      background: #334155;
-      color: #f8fafc;
-      font-size: 0.8rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .mini-btn:hover { background: #475569; }
-
-    /* Kamera Alanı */
-    .video-grid {
-      flex: 1;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 0.85rem;
-      align-items: center;
-      min-height: 0;
-    }
-    .stage.has-screen .video-grid {
-      flex: 0 0 150px;
-      grid-template-columns: repeat(2, minmax(160px, 260px));
-      justify-content: center;
-    }
-    .video-box {
-      position: relative;
-      background: #0f172a;
-      border: 1px solid #1e293b;
-      border-radius: 14px;
-      overflow: hidden;
-      aspect-ratio: 16 / 9;
-      height: 100%;
-      max-height: 100%;
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .video-box video {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      background: #020617;
-    }
-    .video-label {
-      position: absolute;
-      bottom: 0.5rem;
-      left: 0.5rem;
-      background: rgba(15, 23, 42, 0.78);
-      padding: 0.22rem 0.6rem;
-      border-radius: 8px;
-      font-size: 0.78rem;
-      color: #e2e8f0;
-    }
-
-    .controls {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 0.65rem;
-      padding: 0.7rem;
-      background: #0f172a;
-      border-radius: 14px;
-      border: 1px solid #1e293b;
-    }
-    .ctrl-btn {
-      padding: 0.62rem 1.05rem;
-      border: none;
-      border-radius: 10px;
-      background: #334155;
-      color: #f8fafc;
-      font-size: 0.9rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .ctrl-btn:hover { background: #475569; }
-    .ctrl-btn.primary { background: #16a34a; }
-    .ctrl-btn.primary:hover { background: #15803d; }
-    .ctrl-btn.share { background: #2563eb; }
-    .ctrl-btn.share:hover { background: #1d4ed8; }
-    .ctrl-btn.off { background: #dc2626; }
-    .ctrl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
-    /* Sohbet Paneli */
-    .chat-panel {
-      width: 340px;
-      max-width: 100%;
-      background: #1e293b;
-      border-left: 1px solid #334155;
-      display: flex;
-      flex-direction: column;
-    }
-    .chat-header {
-      padding: 1rem;
-      border-bottom: 1px solid #334155;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-weight: 600;
-    }
-    .status-pill {
-      font-size: 0.8rem;
-      padding: 0.25rem 0.65rem;
-      border-radius: 999px;
-      background: #0f172a;
-      color: #4ade80;
-    }
-    #messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 1rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.65rem;
-    }
-    .msg {
-      max-width: 85%;
-      padding: 0.6rem 0.85rem;
-      border-radius: 12px;
-      background: #334155;
-      align-self: flex-start;
-      word-break: break-word;
-    }
-    .msg.mine { background: #2563eb; align-self: flex-end; }
-    .msg-meta {
-      font-size: 0.72rem;
-      color: #cbd5e1;
-      margin-bottom: 0.2rem;
-      opacity: 0.85;
-    }
-    .msg-system {
-      align-self: center;
-      font-size: 0.8rem;
-      color: #94a3b8;
-      padding: 0.2rem 0.6rem;
-      text-align: center;
-    }
-    .chat-form {
-      display: flex;
-      gap: 0.5rem;
-      padding: 0.85rem;
-      border-top: 1px solid #334155;
-    }
-    .chat-form input {
-      flex: 1;
-      padding: 0.65rem 0.85rem;
-      border-radius: 10px;
-      border: 1px solid #334155;
-      background: #0f172a;
-      color: #f8fafc;
-      font-size: 0.95rem;
-    }
-    .chat-form button {
-      padding: 0.65rem 1rem;
-      border: none;
-      border-radius: 10px;
-      background: #3b82f6;
-      color: white;
-      font-weight: 600;
-      cursor: pointer;
-    }
-  </style>
+  <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div id="login-screen">
-    <h1>Watch Party</h1>
-    <p>Özel odaya katılmak için adını ve oda şifresini gir.</p>
-    <form id="login-form">
-      <div class="field">
-        <label for="name-input">Adın</label>
-        <input id="name-input" type="text" placeholder="Örn: Ali" required />
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+            <path d="M10 9.5L15 12L10 14.5V9.5Z" fill="currentColor" stroke="none"></path>
+          </svg>
+        </div>
+        <div>
+          <p class="brand-eyebrow">Özel Sinema</p>
+          <h1>Watch Party</h1>
+        </div>
       </div>
-      <div class="field">
-        <label for="pass-input">Oda Şifresi</label>
-        <input id="pass-input" type="password" placeholder="Şifre" required />
-      </div>
-      <button class="btn" type="submit">Odaya Gir</button>
-      <div id="login-error"></div>
-    </form>
+      <p class="login-subtitle">İki kişilik özel salona katılmak için adını ve oda şifresini gir.</p>
+      <form id="login-form">
+        <div class="field">
+          <label for="name-input">Adın</label>
+          <input id="name-input" type="text" placeholder="Örn: Ali" autocomplete="nickname" required />
+        </div>
+        <div class="field">
+          <label for="pass-input">Oda Şifresi</label>
+          <input id="pass-input" type="password" placeholder="Şifre" autocomplete="current-password" required />
+        </div>
+        <button class="btn" type="submit">
+          <span>Salona Gir</span>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14"></path>
+            <path d="m12 5 7 7-7 7"></path>
+          </svg>
+        </button>
+        <div id="login-error" role="alert"></div>
+      </form>
+    </div>
   </div>
 
   <div id="room-screen">
-    <div class="stage" id="stage">
-      <div class="stage-top">
-        <span class="stage-title">Watch Party Sahnesi</span>
-        <span class="conn-badge" id="conn-badge">WebRTC: Bekleniyor</span>
-      </div>
+    <main class="stage" id="stage">
+      <header class="stage-top">
+        <div class="stage-brand">
+          <span class="stage-brand-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+              <path d="M10 9.5L15 12L10 14.5V9.5Z" fill="currentColor" stroke="none"></path>
+            </svg>
+          </span>
+          <span class="stage-title">Watch Party</span>
+        </div>
+        <span class="conn-badge" id="conn-badge" data-state="waiting">WebRTC: Bekleniyor</span>
+      </header>
 
-      <div id="screen-box">
+      <section id="screen-box" aria-label="Ekran Paylaşımı Sahnesi">
         <video id="screen-video" autoplay playsinline></video>
         <div class="screen-overlay">
-          <span class="video-label" id="screen-label" style="position:static;">Ekran Paylaşımı</span>
+          <span class="video-label" id="screen-label">Ekran Paylaşımı</span>
           <div class="screen-tools">
-            <label for="screen-volume" id="volume-label">Ses</label>
-            <input id="screen-volume" type="range" min="0" max="1" step="0.05" value="1" />
-            <button class="mini-btn" id="fullscreen-btn" type="button">Tam Ekran</button>
+            <label for="screen-volume" id="volume-label" title="Ses seviyesi" aria-label="Ses seviyesi">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+            </label>
+            <input id="screen-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Ekran paylaşımı sesi" />
+            <button class="mini-btn" id="fullscreen-btn" type="button" aria-label="Tam Ekran" title="Tam Ekran">
+              <svg class="icon-enter-fs" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3"></path>
+                <path d="M21 8V5a2 2 0 0 0-2-2h-3"></path>
+                <path d="M3 16v3a2 2 0 0 0 2 2h3"></path>
+                <path d="M16 21h3a2 2 0 0 0 2-2v-3"></path>
+              </svg>
+              <svg class="icon-exit-fs" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 3v3a2 2 0 0 1-2 2H3"></path>
+                <path d="M21 8h-3a2 2 0 0 1-2-2V3"></path>
+                <path d="M3 16h3a2 2 0 0 1 2 2v3"></path>
+                <path d="M16 21v-3a2 2 0 0 1 2-2h3"></path>
+              </svg>
+            </button>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="video-grid">
+      <section class="video-grid" aria-label="Kameralar">
         <div class="video-box">
+          <div class="video-placeholder" aria-hidden="true">
+            <div class="avatar-ring">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </div>
+          </div>
           <video id="local-video" autoplay playsinline muted></video>
           <span class="video-label" id="local-label">Sen</span>
         </div>
         <div class="video-box">
+          <div class="video-placeholder" aria-hidden="true">
+            <div class="avatar-ring">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </div>
+          </div>
           <video id="remote-video" autoplay playsinline></video>
           <span class="video-label" id="remote-label">Karşı Taraf (Bekleniyor)</span>
         </div>
-      </div>
+      </section>
 
-      <div class="controls">
-        <button class="ctrl-btn primary" id="start-call-btn">Ses ve Kamerayı Aç</button>
-        <button class="ctrl-btn" id="toggle-mic-btn" disabled>Mikrofon: Açık</button>
-        <button class="ctrl-btn" id="toggle-cam-btn" disabled>Kamera: Açık</button>
-        <button class="ctrl-btn share" id="share-screen-btn">Ekran Paylaş</button>
-      </div>
-    </div>
+      <nav class="controls" aria-label="Salon Kontrolleri">
+        <button class="ctrl-btn primary" id="start-call-btn" type="button" aria-label="Ses ve Kamerayı Aç" title="Ses ve Kamerayı Aç" data-tooltip="Ses ve Kamerayı Aç">
+          <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"></path>
+          </svg>
+          <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 6 9 17l-5-5"></path>
+          </svg>
+        </button>
 
-    <div class="chat-panel">
-      <div class="chat-header">
-        <span>Sohbet</span>
-        <span class="status-pill" id="online-status">0/2 Çevrimiçi</span>
+        <button class="ctrl-btn" id="toggle-mic-btn" type="button" disabled aria-label="Mikrofon: Açık" title="Mikrofon: Açık" data-tooltip="Mikrofonu Kapat">
+          <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" x2="12" y1="19" y2="22"></line>
+          </svg>
+          <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="2" x2="22" y1="2" y2="22"></line>
+            <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"></path>
+            <path d="M5 10v2a7 7 0 0 0 12 5"></path>
+            <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"></path>
+            <path d="M9 9v3a3 3 0 0 0 5.12 2.12"></path>
+            <line x1="12" x2="12" y1="19" y2="22"></line>
+          </svg>
+        </button>
+
+        <button class="ctrl-btn" id="toggle-cam-btn" type="button" disabled aria-label="Kamera: Açık" title="Kamera: Açık" data-tooltip="Kamerayı Kapat">
+          <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m22 8-6 4 6 4V8Z"></path>
+            <rect width="14" height="12" x="2" y="6" rx="2" ry="2"></rect>
+          </svg>
+          <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.66 6H14a2 2 0 0 1 2 2v2.34l1 1L22 8v8"></path>
+            <path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2l10 10Z"></path>
+            <line x1="2" x2="22" y1="2" y2="22"></line>
+          </svg>
+        </button>
+
+        <button class="ctrl-btn share" id="share-screen-btn" type="button" aria-label="Ekran Paylaş" title="Ekran Paylaş" data-tooltip="Ekran Paylaş">
+          <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+            <line x1="8" x2="16" y1="21" y2="21"></line>
+            <line x1="12" x2="12" y1="17" y2="21"></line>
+            <path d="m9.5 10 2.5-2.5L14.5 10"></path>
+            <line x1="12" x2="12" y1="7.5" y2="13"></line>
+          </svg>
+          <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="20" height="14" x="2" y="3" rx="2"></rect>
+            <line x1="8" x2="16" y1="21" y2="21"></line>
+            <line x1="12" x2="12" y1="17" y2="21"></line>
+            <rect width="6" height="6" x="9" y="7" rx="1" fill="currentColor" stroke="none"></rect>
+          </svg>
+        </button>
+
+        <span class="ctrl-divider" aria-hidden="true"></span>
+
+        <button class="ctrl-btn" id="toggle-chat-btn" type="button" aria-label="Sohbeti Aç/Kapat" aria-expanded="false" aria-controls="chat-panel" title="Sohbet" data-tooltip="Sohbet">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span id="chat-unread-dot" class="unread-dot" aria-hidden="true"></span>
+        </button>
+      </nav>
+    </main>
+
+    <div class="chat-backdrop" id="chat-backdrop" aria-hidden="true"></div>
+
+    <aside class="chat-panel" id="chat-panel" aria-label="Sohbet Paneli">
+      <div class="chat-panel-inner">
+        <div class="drawer-handle" aria-hidden="true"></div>
+        <div class="chat-header">
+          <div class="chat-header-left">
+            <span class="chat-title">Sohbet</span>
+            <span class="status-pill" id="online-status">0/2 Çevrimiçi</span>
+          </div>
+          <button class="icon-close-btn" id="close-chat-btn" type="button" aria-label="Sohbeti Kapat" title="Sohbeti Kapat">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18"></path>
+              <path d="m6 6 12 12"></path>
+            </svg>
+          </button>
+        </div>
+        <div id="messages"></div>
+        <form class="chat-form" id="chat-form">
+          <input id="chat-input" type="text" placeholder="Mesaj yaz..." autocomplete="off" />
+          <button class="chat-send-btn" type="submit" aria-label="Gönder" title="Gönder">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m22 2-7 20-4-9-9-4Z"></path>
+              <path d="M22 2 11 13"></path>
+            </svg>
+          </button>
+        </form>
       </div>
-      <div id="messages"></div>
-      <form class="chat-form" id="chat-form">
-        <input id="chat-input" type="text" placeholder="Mesaj yaz..." autocomplete="off" />
-        <button type="submit">Gönder</button>
-      </form>
-    </div>
+    </aside>
   </div>
 
   <script>
@@ -411,6 +262,103 @@
     const toggleMicBtn = document.getElementById('toggle-mic-btn');
     const toggleCamBtn = document.getElementById('toggle-cam-btn');
     const shareScreenBtn = document.getElementById('share-screen-btn');
+
+    const toggleChatBtn = document.getElementById('toggle-chat-btn');
+    const closeChatBtn = document.getElementById('close-chat-btn');
+    const chatBackdrop = document.getElementById('chat-backdrop');
+    const mobileQuery = window.matchMedia('(max-width: 900px)');
+    let isChatOpen = !mobileQuery.matches;
+
+    function setBtnMeta(btn, label) {
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+      btn.dataset.tooltip = label;
+    }
+
+    function setStartCallUI(active) {
+      startCallBtn.classList.toggle('is-active', active);
+      startCallBtn.disabled = active;
+      setBtnMeta(startCallBtn, active ? 'Görüşme Aktif' : 'Ses ve Kamerayı Aç');
+    }
+
+    function setMicUI(enabled) {
+      toggleMicBtn.classList.toggle('off', !enabled);
+      setBtnMeta(toggleMicBtn, enabled ? 'Mikrofon: Açık' : 'Mikrofon: Kapalı');
+    }
+
+    function setCamUI(state) {
+      // state: 'on' | 'off' | 'missing'
+      if (state === 'missing') {
+        toggleCamBtn.classList.add('off');
+        setBtnMeta(toggleCamBtn, 'Kamera: Yok');
+        return;
+      }
+      const isOn = state === 'on';
+      toggleCamBtn.classList.toggle('off', !isOn);
+      setBtnMeta(toggleCamBtn, isOn ? 'Kamera: Açık' : 'Kamera: Kapalı');
+    }
+
+    function setShareUI(sharing) {
+      shareScreenBtn.classList.toggle('off', sharing);
+      shareScreenBtn.classList.toggle('share', !sharing);
+      setBtnMeta(shareScreenBtn, sharing ? 'Paylaşımı Durdur' : 'Ekran Paylaş');
+    }
+
+    function setConnState(state, text) {
+      connBadge.textContent = text;
+      connBadge.dataset.state = state;
+      connBadge.style.color = '';
+    }
+
+    function setChatOpen(open) {
+      isChatOpen = Boolean(open);
+      roomScreen.classList.toggle('chat-open', isChatOpen);
+      toggleChatBtn.classList.toggle('active', isChatOpen);
+      toggleChatBtn.setAttribute('aria-expanded', String(isChatOpen));
+      if (isChatOpen) {
+        toggleChatBtn.classList.remove('has-unread');
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
+    }
+
+    setChatOpen(isChatOpen);
+
+    toggleChatBtn.addEventListener('click', () => {
+      setChatOpen(!isChatOpen);
+    });
+
+    closeChatBtn.addEventListener('click', () => {
+      setChatOpen(false);
+    });
+
+    chatBackdrop.addEventListener('click', () => {
+      setChatOpen(false);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && isChatOpen && mobileQuery.matches) {
+        setChatOpen(false);
+      }
+    });
+
+    const handleViewportChange = (e) => {
+      if (e.matches && isChatOpen) {
+        setChatOpen(false);
+      }
+    };
+    if (mobileQuery.addEventListener) {
+      mobileQuery.addEventListener('change', handleViewportChange);
+    } else if (mobileQuery.addListener) {
+      mobileQuery.addListener(handleViewportChange);
+    }
+
+    document.addEventListener('fullscreenchange', () => {
+      const isFs = Boolean(document.fullscreenElement);
+      fullscreenBtn.classList.toggle('is-fullscreen', isFs);
+      const label = isFs ? 'Tam Ekrandan Çık' : 'Tam Ekran';
+      fullscreenBtn.setAttribute('aria-label', label);
+      fullscreenBtn.setAttribute('title', label);
+    });
 
     function addSystemMessage(text) {
       const div = document.createElement('div');
@@ -491,14 +439,11 @@
       pc.onconnectionstatechange = () => {
         if (!pc) return;
         if (pc.connectionState === 'connected') {
-          connBadge.textContent = 'WebRTC: Doğrudan Bağlı';
-          connBadge.style.color = '#4ade80';
+          setConnState('connected', 'WebRTC: Doğrudan Bağlı');
         } else if (pc.connectionState === 'connecting') {
-          connBadge.textContent = 'WebRTC: Bağlanıyor...';
-          connBadge.style.color = '#facc15';
+          setConnState('connecting', 'WebRTC: Bağlanıyor...');
         } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
-          connBadge.textContent = 'WebRTC: Bağlantı Koptu';
-          connBadge.style.color = '#f87171';
+          setConnState('disconnected', 'WebRTC: Bağlantı Koptu');
         }
       };
 
@@ -515,8 +460,7 @@
       remoteScreenStreamId = null;
       remoteVideo.srcObject = null;
       remoteLabel.textContent = 'Karşı Taraf (Bekleniyor)';
-      connBadge.textContent = 'WebRTC: Bekleniyor';
-      connBadge.style.color = '#94a3b8';
+      setConnState('waiting', 'WebRTC: Bekleniyor');
       if (!screenStream) hideScreenStage();
     }
 
@@ -557,9 +501,7 @@
         ws.send(JSON.stringify({ type: 'screen-meta', active: false }));
       }
       hideScreenStage();
-      shareScreenBtn.textContent = 'Ekran Paylaş';
-      shareScreenBtn.classList.remove('off');
-      shareScreenBtn.classList.add('share');
+      setShareUI(false);
     }
 
     async function handleSignal(msg) {
@@ -609,29 +551,27 @@
       localVideo.srcObject = localStream;
       attachLocalTracks();
 
-      startCallBtn.textContent = 'Görüşme Aktif';
-      startCallBtn.disabled = true;
-      toggleMicBtn.disabled = !localStream.getAudioTracks().length;
-      toggleCamBtn.disabled = !localStream.getVideoTracks().length;
-      if (!localStream.getVideoTracks().length) {
-        toggleCamBtn.textContent = 'Kamera: Yok';
-      }
+      setStartCallUI(true);
+      const hasAudio = localStream.getAudioTracks().length > 0;
+      const hasVideo = localStream.getVideoTracks().length > 0;
+      toggleMicBtn.disabled = !hasAudio;
+      toggleCamBtn.disabled = !hasVideo;
+      if (hasAudio) setMicUI(true);
+      setCamUI(hasVideo ? 'on' : 'missing');
     });
 
     toggleMicBtn.addEventListener('click', () => {
       const track = localStream?.getAudioTracks()[0];
       if (!track) return;
       track.enabled = !track.enabled;
-      toggleMicBtn.textContent = track.enabled ? 'Mikrofon: Açık' : 'Mikrofon: Kapalı';
-      toggleMicBtn.classList.toggle('off', !track.enabled);
+      setMicUI(track.enabled);
     });
 
     toggleCamBtn.addEventListener('click', () => {
       const track = localStream?.getVideoTracks()[0];
       if (!track) return;
       track.enabled = !track.enabled;
-      toggleCamBtn.textContent = track.enabled ? 'Kamera: Açık' : 'Kamera: Kapalı';
-      toggleCamBtn.classList.toggle('off', !track.enabled);
+      setCamUI(track.enabled ? 'on' : 'off');
     });
 
     shareScreenBtn.addEventListener('click', async () => {
@@ -654,9 +594,7 @@
       showScreenStage(screenStream, `${myName} ekranını paylaşıyor (Sen)`, true);
       attachScreenTracks();
 
-      shareScreenBtn.textContent = 'Paylaşımı Durdur';
-      shareScreenBtn.classList.remove('share');
-      shareScreenBtn.classList.add('off');
+      setShareUI(true);
     });
 
     screenVolume.addEventListener('input', (e) => {
@@ -698,7 +636,11 @@
           localLabel.textContent = `${myName} (Sen)`;
           loginScreen.style.display = 'none';
           roomScreen.style.display = 'flex';
-          chatInput.focus();
+          onlineStatus.classList.remove('is-offline');
+          setChatOpen(!mobileQuery.matches);
+          if (!mobileQuery.matches && isChatOpen) {
+            chatInput.focus();
+          }
           return;
         }
         if (msg.type === 'presence') {
@@ -711,6 +653,9 @@
         }
         if (msg.type === 'chat') {
           addChatMessage(msg.sender, msg.text, msg.time);
+          if (!isChatOpen) {
+            toggleChatBtn.classList.add('has-unread');
+          }
           return;
         }
         if (msg.type === 'peer-joined') {
@@ -750,6 +695,7 @@
         if (roomScreen.style.display === 'flex') {
           addSystemMessage('Sunucu bağlantısı kesildi. Sayfayı yenileyip tekrar girebilirsin.');
           onlineStatus.textContent = 'Bağlantı Yok';
+          onlineStatus.classList.add('is-offline');
         }
       });
     });
