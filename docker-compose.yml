@@ -2,6 +2,7 @@ services:
   app:
     build: .
     container_name: watch-party-app
+    init: true # Forwards SIGTERM; Node ignores it when running as PID 1
     ports:
       - "127.0.0.1:3000:3000"
     env_file:
