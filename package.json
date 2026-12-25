@@ -1,11 +1,11 @@
 {
   "name": "watch-party",
-  "version": "1.0.0",
+  "version": "1.5.1",
   "description": "Lightweight, self-hosted 2-person WebRTC watch party with simultaneous screen sharing and chat.",
   "main": "server.js",
   "license": "MIT",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "scripts": {
     "start": "node server.js"

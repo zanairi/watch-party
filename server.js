@@ -5,6 +5,7 @@ const path = require('path');
 const { WebSocketServer } = require('ws');
 
 const app = express();
+app.disable('x-powered-by');
 const server = http.createServer(app);
 const wss = new WebSocketServer({
   server,
@@ -17,6 +18,10 @@ if (!ROOM_PASSWORD) {
   console.error('ERROR: ROOM_PASSWORD environment variable is required. See .env.example.');
   process.exit(1);
 }
+if (ROOM_PASSWORD === 'replace_with_a_strong_random_password') {
+  console.error('ERROR: ROOM_PASSWORD still has the public .env.example placeholder. Set your own password.');
+  process.exit(1);
+}
 const ROOM_PASSWORD_HASH = crypto.createHash('sha256').update(ROOM_PASSWORD, 'utf8').digest();
 
 const CF_TURN_KEY_ID = (process.env.CF_TURN_KEY_ID || '').trim();
@@ -24,6 +29,7 @@ const CF_TURN_API_TOKEN = (process.env.CF_TURN_API_TOKEN || '').trim();
 const MAX_USERS = 2;
 const GRACE_MS = 10000; // 10-second disconnect grace period
 const HEARTBEAT_MS = 20000;
+const JOIN_TIMEOUT_MS = 15000; // Drop sockets that never authenticate
 const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
 const MAX_FAILED_ATTEMPTS = 10;
 
@@ -32,9 +38,11 @@ const DEFAULT_STUN = [
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
 
-// Active connections: ws -> { name, nameKey, polite, joining }
+// Active connections: ws -> { name, nameKey, polite, joining, wasPresent, needsReset }
+// wasPresent: the peer already knows this user, so a drop while joining must still be announced
+// needsReset: the peer's session changed while this user was away, so a silent resume is impossible
 const clients = new Map();
-// Disconnected users within grace window: nameKey -> { timer, name, polite }
+// Disconnected users within grace window: nameKey -> { timer, name, polite, needsReset }
 const pendingLeaves = new Map();
 // Failed join attempts per IP: ip -> { count, resetAt }
 const failedJoinAttempts = new Map();
@@ -165,6 +173,16 @@ function sendToOther(senderWs, payload) {
   }
 }
 
+// Users who are away or mid-join miss peer-joined/peer-left; make them do a full rejoin
+function markAbsentUsersForReset() {
+  for (const pending of pendingLeaves.values()) {
+    pending.needsReset = true;
+  }
+  for (const info of clients.values()) {
+    if (info.joining) info.needsReset = true;
+  }
+}
+
 function broadcastPresence() {
   const users = getActiveUsers();
   broadcast({ type: 'presence', count: users.length, users });
@@ -181,6 +199,10 @@ wss.on('connection', (ws, req) => {
 
   const clientIp = getClientIp(req);
   ws.isAlive = true;
+
+  const joinTimer = setTimeout(() => {
+    if (!clients.has(ws)) ws.terminate();
+  }, JOIN_TIMEOUT_MS);
 
   ws.on('pong', () => {
     ws.isAlive = true;
@@ -235,12 +257,16 @@ wss.on('connection', (ws, req) => {
 
       let polite;
       let isSilentReconnect = false;
+      let wasPresent = false;
+      let needsReset = false;
 
       // Replace any lingering socket registered under the same name
       for (const [oldWs, oldInfo] of clients.entries()) {
         if (oldInfo.nameKey === nameKey) {
           clients.delete(oldWs);
           polite = oldInfo.polite;
+          wasPresent = !oldInfo.joining || oldInfo.wasPresent;
+          needsReset = oldInfo.needsReset;
           isSilentReconnect = Boolean(msg.reconnect);
           try {
             oldWs.close(4000, 'Session replaced');
@@ -260,6 +286,8 @@ wss.on('connection', (ws, req) => {
         clearTimeout(pending.timer);
         pendingLeaves.delete(nameKey);
         polite = pending.polite;
+        wasPresent = true;
+        needsReset = pending.needsReset;
         isSilentReconnect = Boolean(msg.reconnect);
       }
 
@@ -280,20 +308,17 @@ wss.on('connection', (ws, req) => {
       }
 
       // Reserve the participant slot before awaiting external TURN API
-      const participant = { name, nameKey, polite, joining: true };
+      const participant = { name, nameKey, polite, joining: true, wasPresent, needsReset };
       clients.set(ws, participant);
 
       const { iceServers, turnEnabled } = await getIceServers();
 
-      // Abort cleanly if the socket closed or was replaced while awaiting TURN credentials
-      if (ws.readyState !== 1 || clients.get(ws) !== participant) {
-        if (clients.get(ws) === participant) {
-          clients.delete(ws);
-        }
-        return;
-      }
+      // Abort if the socket closed or was replaced while awaiting TURN credentials.
+      // The 'close' handler releases the slot.
+      if (ws.readyState !== 1 || clients.get(ws) !== participant) return;
 
       participant.joining = false;
+      if (participant.needsReset) isSilentReconnect = false;
 
       ws.send(
         JSON.stringify({
@@ -306,7 +331,11 @@ wss.on('connection', (ws, req) => {
         })
       );
 
-      if (!isSilentReconnect) {
+      if (isSilentReconnect) {
+        // Signals relayed while this user was away were lost; ask the peer to resend
+        sendToOther(ws, { type: 'peer-reconnected' });
+      } else {
+        markAbsentUsersForReset();
         sendToOther(ws, { type: 'peer-joined', name });
         broadcast({ type: 'system', text: `${name} odaya katıldı.` });
       }
@@ -322,12 +351,7 @@ wss.on('connection', (ws, req) => {
       const text = asText(msg.text).trim().slice(0, 1000);
       if (!text) return;
 
-      const time = new Date().toLocaleTimeString('tr-TR', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-
-      broadcast({ type: 'chat', sender: sender.name, text, time });
+      broadcast({ type: 'chat', sender: sender.name, text, time: Date.now() });
       return;
     }
 
@@ -353,11 +377,12 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    clearTimeout(joinTimer);
     const leaving = clients.get(ws);
     if (!leaving) return;
 
     clients.delete(ws);
-    if (leaving.joining) return;
+    if (leaving.joining && !leaving.wasPresent) return;
 
     const existingPending = pendingLeaves.get(leaving.nameKey);
     if (existingPending) {
@@ -366,6 +391,7 @@ wss.on('connection', (ws, req) => {
 
     const timer = setTimeout(() => {
       pendingLeaves.delete(leaving.nameKey);
+      markAbsentUsersForReset();
       sendToOther(ws, { type: 'peer-left' });
       broadcast({ type: 'system', text: `${leaving.name} odadan ayrıldı.` });
       broadcastPresence();
@@ -375,6 +401,7 @@ wss.on('connection', (ws, req) => {
       timer,
       name: leaving.name,
       polite: leaving.polite,
+      needsReset: leaving.needsReset,
     });
   });
 });

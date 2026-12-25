@@ -3,6 +3,7 @@ let myName = '';
 let isPolite = false;
 let lastCredentials = null;
 let pingTimer = null;
+let awaitingPong = false;
 let reconnectTimer = null;
 
 // WebRTC state
@@ -121,7 +122,6 @@ function setShareUI(sharing) {
 function setConnState(state, text) {
   connBadge.textContent = text;
   connBadge.dataset.state = state;
-  connBadge.style.color = '';
 }
 
 function setChatOpen(open) {
@@ -193,7 +193,11 @@ function addSystemMessage(text) {
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
 
-function addChatMessage(sender, text, time) {
+function addChatMessage(sender, text, timestamp) {
+  const time = new Date(timestamp).toLocaleTimeString('tr-TR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
   const wrap = document.createElement('div');
   wrap.className = 'msg' + (sender === myName ? ' mine' : '');
 
@@ -228,6 +232,34 @@ function hideScreenStage() {
   stageEl.classList.remove('has-screen');
 }
 
+async function isRelayed(peer) {
+  const stats = await peer.getStats();
+  let pair = null;
+  for (const report of stats.values()) {
+    if (report.type === 'transport' && report.selectedCandidatePairId) {
+      pair = stats.get(report.selectedCandidatePairId);
+      break;
+    }
+    // Firefox flags the pair instead of exposing it on the transport
+    if (report.type === 'candidate-pair' && report.selected) pair = report;
+  }
+  if (!pair) return false;
+  return [pair.localCandidateId, pair.remoteCandidateId].some(
+    (id) => stats.get(id)?.candidateType === 'relay'
+  );
+}
+
+async function showConnectedState(peer) {
+  setConnState('connected', 'WebRTC: Bağlı');
+  try {
+    const relayed = await isRelayed(peer);
+    if (peer !== pc || peer.connectionState !== 'connected') return;
+    setConnState('connected', relayed ? 'WebRTC: TURN ile Bağlı' : 'WebRTC: Doğrudan Bağlı');
+  } catch (err) {
+    console.warn('Failed to read the connection type:', err);
+  }
+}
+
 function ensurePeerConnection() {
   if (pc) return pc;
 
@@ -259,7 +291,7 @@ function ensurePeerConnection() {
         ws.send(JSON.stringify({ type: 'signal', description: pc.localDescription }));
       }
     } catch (err) {
-      console.error('Teklif gönderme hatası:', err);
+      console.error('Failed to send offer:', err);
     } finally {
       makingOffer = false;
     }
@@ -268,7 +300,7 @@ function ensurePeerConnection() {
   pc.onconnectionstatechange = () => {
     if (!pc) return;
     if (pc.connectionState === 'connected') {
-      setConnState('connected', 'WebRTC: Doğrudan Bağlı');
+      showConnectedState(pc);
     } else if (pc.connectionState === 'connecting') {
       setConnState('connecting', 'WebRTC: Bağlanıyor...');
     } else if (pc.connectionState === 'disconnected') {
@@ -323,7 +355,7 @@ async function applyVideoSenderLimits(sender, { maxBitrate, maxFramerate } = {})
     }
     await sender.setParameters(params);
   } catch (err) {
-    console.warn('Video sender parametreleri uygulanamadı:', err);
+    console.warn('Failed to apply video sender limits:', err);
   }
 }
 
@@ -360,6 +392,31 @@ function attachScreenTracks() {
   }
 }
 
+// Signals sent while either WebSocket was down are lost, so replay the current state
+async function resyncPeer() {
+  if (!pc || !ws || ws.readyState !== 1) return;
+
+  ws.send(
+    JSON.stringify({
+      type: 'screen-meta',
+      streamId: screenStream ? screenStream.id : null,
+      active: Boolean(screenStream),
+    })
+  );
+
+  if (pc.signalingState === 'have-local-offer') {
+    ws.send(JSON.stringify({ type: 'signal', description: pc.localDescription }));
+  } else if (pc.remoteDescription && pc.connectionState !== 'connected') {
+    pc.restartIce(); // ICE candidates may have been lost as well
+  }
+}
+
+function enqueueResync() {
+  signalQueue = signalQueue
+    .then(resyncPeer)
+    .catch((err) => console.error('Resync failed:', err));
+}
+
 function stopScreenShare() {
   if (!screenStream) return;
   const endedStreamId = screenStream.id;
@@ -390,6 +447,9 @@ async function handleSignal(msg) {
   ensurePeerConnection();
   try {
     if (msg.description) {
+      // A replayed offer can be answered twice; the second answer is redundant
+      if (msg.description.type === 'answer' && pc.signalingState === 'stable') return;
+
       const offerCollision =
         msg.description.type === 'offer' &&
         (makingOffer || pc.signalingState !== 'stable');
@@ -428,14 +488,14 @@ async function handleSignal(msg) {
       }
     }
   } catch (err) {
-    console.error('Sinyal işleme hatası:', err);
+    console.error('Failed to handle signal:', err);
   }
 }
 
 function enqueueSignal(msg) {
   signalQueue = signalQueue
     .then(() => handleSignal(msg))
-    .catch((err) => console.error('Sinyal kuyruğu hatası:', err));
+    .catch((err) => console.error('Signal queue error:', err));
 }
 
 startCallBtn.addEventListener('click', async () => {
@@ -497,6 +557,11 @@ toggleCamBtn.addEventListener('click', () => {
   setCamUI(track.enabled ? 'on' : 'off');
 });
 
+if (!navigator.mediaDevices?.getDisplayMedia) {
+  shareScreenBtn.disabled = true;
+  setBtnMeta(shareScreenBtn, 'Bu cihaz ekran paylaşımını desteklemiyor');
+}
+
 shareScreenBtn.addEventListener('click', async () => {
   if (screenStream) {
     stopScreenShare();
@@ -508,15 +573,16 @@ shareScreenBtn.addEventListener('click', async () => {
       video: { frameRate: { ideal: 30, max: 30 } },
       audio: true,
     });
-  } catch {
-    return; // User cancelled picker
+  } catch (err) {
+    // NotAllowedError means the user cancelled the picker
+    if (err.name !== 'NotAllowedError') {
+      addSystemMessage('Ekran paylaşımı başlatılamadı.');
+    }
+    return;
   }
 
   const screenVideoTrack = screenStream.getVideoTracks()[0];
   if (screenVideoTrack) {
-    if ('contentHint' in screenVideoTrack) {
-      screenVideoTrack.contentHint = 'motion';
-    }
     screenVideoTrack.onended = () => stopScreenShare();
   }
 
@@ -606,10 +672,18 @@ function connectWebSocket(isReconnect = false) {
     );
 
     clearInterval(pingTimer);
+    awaitingPong = false;
     pingTimer = setInterval(() => {
-      if (ws === socket && socket.readyState === 1) {
-        socket.send(JSON.stringify({ type: 'ping' }));
+      if (ws !== socket || socket.readyState !== 1) return;
+      if (awaitingPong && roomScreen.style.display === 'flex') {
+        // Half-open connection: the browser may take minutes to notice on its own
+        onlineStatus.textContent = 'Yeniden bağlanıyor...';
+        onlineStatus.classList.add('is-offline');
+        connectWebSocket(true);
+        return;
       }
+      awaitingPong = true;
+      socket.send(JSON.stringify({ type: 'ping' }));
     }, 20000);
   });
 
@@ -624,6 +698,7 @@ function connectWebSocket(isReconnect = false) {
     }
 
     if (msg.type === 'pong') {
+      awaitingPong = false;
       return;
     }
     if (msg.type === 'error') {
@@ -646,6 +721,7 @@ function connectWebSocket(isReconnect = false) {
       }
       onlineStatus.classList.remove('is-offline');
       if (msg.reconnected) {
+        enqueueResync();
         return;
       }
       if (wasInRoom) {
@@ -689,6 +765,10 @@ function connectWebSocket(isReconnect = false) {
         attachLocalTracks();
         attachScreenTracks();
       }
+      return;
+    }
+    if (msg.type === 'peer-reconnected') {
+      enqueueResync();
       return;
     }
     if (msg.type === 'peer-left') {
