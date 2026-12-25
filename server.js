@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const express = require('express');
 const http = require('http');
 const path = require('path');
@@ -5,32 +6,94 @@ const { WebSocketServer } = require('ws');
 
 const app = express();
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({
+  server,
+  maxPayload: 64 * 1024, // 64 KB max frame size
+});
 
 const PORT = process.env.PORT || 3000;
-const ROOM_PASSWORD = process.env.ROOM_PASSWORD || 'bizim-gizli-sifre-2026';
+const ROOM_PASSWORD = (process.env.ROOM_PASSWORD || '').trim();
+if (!ROOM_PASSWORD) {
+  console.error('ERROR: ROOM_PASSWORD environment variable is required. See .env.example.');
+  process.exit(1);
+}
+const ROOM_PASSWORD_HASH = crypto.createHash('sha256').update(ROOM_PASSWORD, 'utf8').digest();
+
 const CF_TURN_KEY_ID = (process.env.CF_TURN_KEY_ID || '').trim();
 const CF_TURN_API_TOKEN = (process.env.CF_TURN_API_TOKEN || '').trim();
 const MAX_USERS = 2;
-const GRACE_MS = 10000; // 10 saniye anlık kopma hoşgörüsü
+const GRACE_MS = 10000; // 10-second disconnect grace period
+const HEARTBEAT_MS = 20000;
+const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
+const MAX_FAILED_ATTEMPTS = 10;
 
 const DEFAULT_STUN = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
 
-// Aktif kullanıcılar: ws -> { name, nameKey, polite }
+// Active connections: ws -> { name, nameKey, polite, joining }
 const clients = new Map();
-// Anlık kopup geri dönmesi beklenenler: nameKey -> { timer, name, polite }
+// Disconnected users within grace window: nameKey -> { timer, name, polite }
 const pendingLeaves = new Map();
+// Failed join attempts per IP: ip -> { count, resetAt }
+const failedJoinAttempts = new Map();
+
+function isValidPassword(candidate) {
+  const candidateHash = crypto.createHash('sha256').update(String(candidate), 'utf8').digest();
+  return crypto.timingSafeEqual(candidateHash, ROOM_PASSWORD_HASH);
+}
+
+// Non-string client values become '' so String() coercion can never throw
+function asText(value) {
+  return typeof value === 'string' ? value : '';
+}
+
+function getClientIp(req) {
+  const cfIp = req.headers['cf-connecting-ip'];
+  if (typeof cfIp === 'string' && cfIp.trim()) {
+    return cfIp.trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function isRateLimited(ip) {
+  const entry = failedJoinAttempts.get(ip);
+  if (!entry) return false;
+  if (Date.now() >= entry.resetAt) {
+    failedJoinAttempts.delete(ip);
+    return false;
+  }
+  return entry.count >= MAX_FAILED_ATTEMPTS;
+}
+
+function recordFailedAttempt(ip) {
+  const now = Date.now();
+  const entry = failedJoinAttempts.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    failedJoinAttempts.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function getActiveUsers() {
+  const users = [];
+  for (const info of clients.values()) {
+    if (!info.joining) {
+      users.push(info.name);
+    }
+  }
+  return users;
+}
 
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/health', (req, res) => {
-  res.json({ status: 'ok', online: clients.size });
+  res.json({ status: 'ok', online: getActiveUsers().length });
 });
 
-// Her 20 saniyede bir nabız yokla; cevap vermeyen hayalet bağlantıyı temizle
+// Probe client connections every 20s and sweep expired rate-limit records
 setInterval(() => {
   for (const clientWs of wss.clients) {
     if (clientWs.isAlive === false) {
@@ -40,7 +103,14 @@ setInterval(() => {
     clientWs.isAlive = false;
     clientWs.ping();
   }
-}, 20000);
+
+  const now = Date.now();
+  for (const [ip, entry] of failedJoinAttempts.entries()) {
+    if (now >= entry.resetAt) {
+      failedJoinAttempts.delete(ip);
+    }
+  }
+}, HEARTBEAT_MS);
 
 async function getIceServers() {
   if (!CF_TURN_KEY_ID || !CF_TURN_API_TOKEN) {
@@ -69,18 +139,18 @@ async function getIceServers() {
       ? [data.iceServers]
       : [];
 
-    if (!cfServers.length) throw new Error('Boş ICE yanıtı');
+    if (!cfServers.length) throw new Error('Empty ICE server response');
     return { iceServers: [...DEFAULT_STUN, ...cfServers], turnEnabled: true };
   } catch (err) {
-    console.error('Cloudflare TURN alınamadı, STUN ile devam ediliyor:', err.message);
+    console.error('Failed to fetch Cloudflare TURN credentials, falling back to STUN:', err.message);
     return { iceServers: DEFAULT_STUN, turnEnabled: false };
   }
 }
 
 function broadcast(payload) {
   const data = JSON.stringify(payload);
-  for (const clientWs of clients.keys()) {
-    if (clientWs.readyState === 1) {
+  for (const [clientWs, info] of clients.entries()) {
+    if (!info.joining && clientWs.readyState === 1) {
       clientWs.send(data);
     }
   }
@@ -88,20 +158,30 @@ function broadcast(payload) {
 
 function sendToOther(senderWs, payload) {
   const data = JSON.stringify(payload);
-  for (const clientWs of clients.keys()) {
-    if (clientWs !== senderWs && clientWs.readyState === 1) {
+  for (const [clientWs, info] of clients.entries()) {
+    if (clientWs !== senderWs && !info.joining && clientWs.readyState === 1) {
       clientWs.send(data);
     }
   }
 }
 
 function broadcastPresence() {
-  const users = Array.from(clients.values()).map((u) => u.name);
+  const users = getActiveUsers();
   broadcast({ type: 'presence', count: users.length, users });
 }
 
-wss.on('connection', (ws) => {
+wss.on('error', (err) => {
+  console.error('WebSocket server error:', err.message);
+});
+
+wss.on('connection', (ws, req) => {
+  ws.on('error', (err) => {
+    console.warn('WebSocket client error:', err.message);
+  });
+
+  const clientIp = getClientIp(req);
   ws.isAlive = true;
+
   ws.on('pong', () => {
     ws.isAlive = true;
   });
@@ -115,42 +195,66 @@ wss.on('connection', (ws) => {
     } catch {
       return;
     }
+    // Valid JSON may still be null or a primitive
+    if (!msg || typeof msg !== 'object') return;
 
     if (msg.type === 'ping') {
       if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'pong' }));
       return;
     }
 
-    // 1) Odaya giriş, hayalet oturum temizliği ve şifre kontrolü
+    // 1) Room authentication, ghost session replacement, and slot reservation
     if (msg.type === 'join') {
-      const name = String(msg.name || '').trim().slice(0, 24);
+      if (clients.has(ws)) return;
+
+      if (isRateLimited(clientIp)) {
+        ws.send(
+          JSON.stringify({
+            type: 'error',
+            message: 'Çok fazla başarısız deneme. Lütfen 1 dakika bekleyin.',
+          })
+        );
+        return ws.close();
+      }
+
+      const name = asText(msg.name).trim().slice(0, 24);
       const nameKey = name.toLowerCase();
-      const password = String(msg.password || '');
+      const password = asText(msg.password);
 
       if (!name) {
         ws.send(JSON.stringify({ type: 'error', message: 'Lütfen bir isim yaz.' }));
         return ws.close();
       }
-      if (password !== ROOM_PASSWORD) {
+      if (!isValidPassword(password)) {
+        recordFailedAttempt(clientIp);
         ws.send(JSON.stringify({ type: 'error', message: 'Oda şifresi hatalı.' }));
         return ws.close();
       }
 
+      failedJoinAttempts.delete(clientIp);
+
       let polite;
       let isSilentReconnect = false;
 
-      // Aynı isimle içeride kalmış eski hayalet bağlantı varsa anında temizle
+      // Replace any lingering socket registered under the same name
       for (const [oldWs, oldInfo] of clients.entries()) {
         if (oldInfo.nameKey === nameKey) {
           clients.delete(oldWs);
-          oldWs.terminate();
           polite = oldInfo.polite;
           isSilentReconnect = Boolean(msg.reconnect);
+          try {
+            oldWs.close(4000, 'Session replaced');
+          } catch {}
+          setTimeout(() => {
+            if (oldWs.readyState !== 3) {
+              oldWs.terminate();
+            }
+          }, 1000).unref();
           break;
         }
       }
 
-      // Aynı isim 10 saniyelik bekleme listesindeyse geri al
+      // Reclaim slot if the same user is within the 10-second reconnect grace period
       if (pendingLeaves.has(nameKey)) {
         const pending = pendingLeaves.get(nameKey);
         clearTimeout(pending.timer);
@@ -159,19 +263,37 @@ wss.on('connection', (ws) => {
         isSilentReconnect = Boolean(msg.reconnect);
       }
 
-      // Gerçek kontenjan kontrolü (en fazla 2 farklı kişi)
+      // Enforce strict 2-participant room capacity synchronously
       if (clients.size + pendingLeaves.size >= MAX_USERS) {
         ws.send(JSON.stringify({ type: 'error', message: 'Oda dolu (en fazla 2 kişi).' }));
         return ws.close();
       }
 
       if (polite === undefined) {
-        const existing = Array.from(clients.values())[0];
-        polite = existing ? !existing.polite : true;
+        const other = Array.from(clients.values())[0] || Array.from(pendingLeaves.values())[0];
+        polite = other ? !other.polite : true;
+      } else {
+        const activeOther = Array.from(clients.values())[0];
+        if (activeOther && polite === activeOther.polite) {
+          polite = !activeOther.polite;
+        }
       }
 
+      // Reserve the participant slot before awaiting external TURN API
+      const participant = { name, nameKey, polite, joining: true };
+      clients.set(ws, participant);
+
       const { iceServers, turnEnabled } = await getIceServers();
-      clients.set(ws, { name, nameKey, polite });
+
+      // Abort cleanly if the socket closed or was replaced while awaiting TURN credentials
+      if (ws.readyState !== 1 || clients.get(ws) !== participant) {
+        if (clients.get(ws) === participant) {
+          clients.delete(ws);
+        }
+        return;
+      }
+
+      participant.joining = false;
 
       ws.send(
         JSON.stringify({
@@ -193,11 +315,11 @@ wss.on('connection', (ws) => {
     }
 
     const sender = clients.get(ws);
-    if (!sender) return;
+    if (!sender || sender.joining) return;
 
-    // 2) Anlık yazılı sohbet mesajı
+    // 2) Real-time text chat message
     if (msg.type === 'chat') {
-      const text = String(msg.text || '').trim().slice(0, 1000);
+      const text = asText(msg.text).trim().slice(0, 1000);
       if (!text) return;
 
       const time = new Date().toLocaleTimeString('tr-TR', {
@@ -209,7 +331,7 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    // 3) WebRTC sinyalleşme zarfları
+    // 3) WebRTC signaling envelope (SDP & ICE candidates)
     if (msg.type === 'signal') {
       sendToOther(ws, {
         type: 'signal',
@@ -219,7 +341,7 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    // 4) Ekran paylaşımı akış etiketi
+    // 4) Screen-sharing stream metadata
     if (msg.type === 'screen-meta') {
       sendToOther(ws, {
         type: 'screen-meta',
@@ -235,6 +357,12 @@ wss.on('connection', (ws) => {
     if (!leaving) return;
 
     clients.delete(ws);
+    if (leaving.joining) return;
+
+    const existingPending = pendingLeaves.get(leaving.nameKey);
+    if (existingPending) {
+      clearTimeout(existingPending.timer);
+    }
 
     const timer = setTimeout(() => {
       pendingLeaves.delete(leaving.nameKey);
@@ -252,5 +380,5 @@ wss.on('connection', (ws) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Sunucu http://localhost:${PORT} adresinde çalışıyor.`);
+  console.log(`Server listening on http://localhost:${PORT}`);
 });
