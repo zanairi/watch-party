@@ -2,7 +2,17 @@
 
 A lightweight, self-hosted, two-person watch party web application featuring password-gated access, real-time text chat, voice/video calling, and simultaneous screen sharing with audio—designed for zero monthly hosting cost, with no accounts and no stored data.
 
-> The user interface is in Turkish; code and documentation are in English.
+> The user interface follows the browser language: Turkish for Turkish browsers, English for everyone else. Code and documentation are in English.
+
+## Screenshots
+
+![Desktop view: a shared movie screen, two webcam feeds, call controls, and the chat panel](docs/screenshots/desktop.jpg)
+
+| Sign in | Watching on a phone | Split-view chat |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/mobile-login.png" width="250" alt="Mobile sign-in screen asking for a name and the room password"> | <img src="docs/screenshots/mobile-room.png" width="250" alt="Mobile room with the shared screen above both webcam feeds"> | <img src="docs/screenshots/mobile-chat.png" width="250" alt="Mobile split view with the shared screen on top and the chat below"> |
+
+<sub>Captured from the running app with two connected browsers. The movie scene and webcam feeds are illustrated placeholders.</sub>
 
 ## Architecture
 

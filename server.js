@@ -230,12 +230,7 @@ wss.on('connection', (ws, req) => {
       if (clients.has(ws)) return;
 
       if (isRateLimited(clientIp)) {
-        ws.send(
-          JSON.stringify({
-            type: 'error',
-            message: 'Çok fazla başarısız deneme. Lütfen 1 dakika bekleyin.',
-          })
-        );
+        ws.send(JSON.stringify({ type: 'error', code: 'rate-limited' }));
         return ws.close();
       }
 
@@ -244,12 +239,12 @@ wss.on('connection', (ws, req) => {
       const password = asText(msg.password);
 
       if (!name) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Lütfen bir isim yaz.' }));
+        ws.send(JSON.stringify({ type: 'error', code: 'name-required' }));
         return ws.close();
       }
       if (!isValidPassword(password)) {
         recordFailedAttempt(clientIp);
-        ws.send(JSON.stringify({ type: 'error', message: 'Oda şifresi hatalı.' }));
+        ws.send(JSON.stringify({ type: 'error', code: 'wrong-password' }));
         return ws.close();
       }
 
@@ -293,7 +288,7 @@ wss.on('connection', (ws, req) => {
 
       // Enforce strict 2-participant room capacity synchronously
       if (clients.size + pendingLeaves.size >= MAX_USERS) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Oda dolu (en fazla 2 kişi).' }));
+        ws.send(JSON.stringify({ type: 'error', code: 'room-full' }));
         return ws.close();
       }
 
@@ -337,7 +332,7 @@ wss.on('connection', (ws, req) => {
       } else {
         markAbsentUsersForReset();
         sendToOther(ws, { type: 'peer-joined', name });
-        broadcast({ type: 'system', text: `${name} odaya katıldı.` });
+        broadcast({ type: 'system', event: 'joined', name });
       }
       broadcastPresence();
       return;
@@ -393,7 +388,7 @@ wss.on('connection', (ws, req) => {
       pendingLeaves.delete(leaving.nameKey);
       markAbsentUsersForReset();
       sendToOther(ws, { type: 'peer-left' });
-      broadcast({ type: 'system', text: `${leaving.name} odadan ayrıldı.` });
+      broadcast({ type: 'system', event: 'left', name: leaving.name });
       broadcastPresence();
     }, GRACE_MS);
 

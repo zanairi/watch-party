@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#09090b" />
   <title>Watch Party</title>
   <link rel="stylesheet" href="/styles.css" />
+  <script src="/i18n.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -19,22 +20,22 @@
           </svg>
         </div>
         <div>
-          <p class="brand-eyebrow">Özel Sinema</p>
+          <p class="brand-eyebrow" data-i18n="login.eyebrow">Private Cinema</p>
           <h1>Watch Party</h1>
         </div>
       </div>
-      <p class="login-subtitle">İki kişilik özel salona katılmak için adını ve oda şifresini gir.</p>
+      <p class="login-subtitle" data-i18n="login.subtitle">Enter your name and the room password to join this private screening room for two.</p>
       <form id="login-form">
         <div class="field">
-          <label for="name-input">Adın</label>
-          <input id="name-input" type="text" placeholder="Örn: Ali" autocomplete="nickname" required />
+          <label for="name-input" data-i18n="login.name">Your Name</label>
+          <input id="name-input" type="text" placeholder="e.g. Alex" data-i18n-attr="placeholder:login.namePlaceholder" autocomplete="nickname" required />
         </div>
         <div class="field">
-          <label for="pass-input">Oda Şifresi</label>
-          <input id="pass-input" type="password" placeholder="Şifre" autocomplete="current-password" required />
+          <label for="pass-input" data-i18n="login.password">Room Password</label>
+          <input id="pass-input" type="password" placeholder="Password" data-i18n-attr="placeholder:login.passwordPlaceholder" autocomplete="current-password" required />
         </div>
         <button class="btn" type="submit">
-          <span>Salona Gir</span>
+          <span data-i18n="login.submit">Enter Room</span>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M5 12h14"></path>
             <path d="m12 5 7 7-7 7"></path>
@@ -57,23 +58,23 @@
           </span>
           <span class="stage-title">Watch Party</span>
         </div>
-        <span class="conn-badge" id="conn-badge" data-state="waiting">WebRTC: Bekleniyor</span>
+        <span class="conn-badge" id="conn-badge" data-state="waiting" data-i18n="conn.waiting">WebRTC: Waiting</span>
       </header>
 
-      <section id="screen-box" aria-label="Ekran Paylaşımı Sahnesi">
+      <section id="screen-box" aria-label="Screen Share Stage" data-i18n-attr="aria-label:screen.stage">
         <video id="screen-video" autoplay playsinline webkit-playsinline></video>
         <div class="screen-overlay">
-          <span class="video-label" id="screen-label">Ekran Paylaşımı</span>
+          <span class="video-label" id="screen-label" data-i18n="screen.title">Screen Share</span>
           <div class="screen-tools">
-            <label for="screen-volume" id="volume-label" title="Ses seviyesi" aria-label="Ses seviyesi">
+            <label for="screen-volume" id="volume-label" title="Volume" aria-label="Volume" data-i18n-attr="title:screen.volume aria-label:screen.volume">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                 <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                 <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
               </svg>
             </label>
-            <input id="screen-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Ekran paylaşımı sesi" />
-            <button class="mini-btn" id="fullscreen-btn" type="button" aria-label="Tam Ekran" title="Tam Ekran">
+            <input id="screen-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Screen share volume" data-i18n-attr="aria-label:screen.volumeSlider" />
+            <button class="mini-btn" id="fullscreen-btn" type="button" aria-label="Full Screen" title="Full Screen" data-i18n-attr="aria-label:screen.enterFullscreen title:screen.enterFullscreen">
               <svg class="icon-enter-fs" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M8 3H5a2 2 0 0 0-2 2v3"></path>
                 <path d="M21 8V5a2 2 0 0 0-2-2h-3"></path>
@@ -91,7 +92,7 @@
         </div>
       </section>
 
-      <section class="video-grid" aria-label="Kameralar">
+      <section class="video-grid" aria-label="Cameras" data-i18n-attr="aria-label:video.cameras">
         <div class="video-box local-video-box">
           <div class="video-placeholder" aria-hidden="true">
             <div class="avatar-ring">
@@ -102,7 +103,7 @@
             </div>
           </div>
           <video id="local-video" autoplay playsinline webkit-playsinline muted></video>
-          <span class="video-label" id="local-label">Sen</span>
+          <span class="video-label" id="local-label" data-i18n="video.you">You</span>
         </div>
         <div class="video-box remote-video-box">
           <div class="video-placeholder" aria-hidden="true">
@@ -114,12 +115,12 @@
             </div>
           </div>
           <video id="remote-video" autoplay playsinline webkit-playsinline></video>
-          <span class="video-label" id="remote-label">Karşı Taraf (Bekleniyor)</span>
+          <span class="video-label" id="remote-label" data-i18n="video.remoteWaiting">Guest (Waiting)</span>
         </div>
       </section>
 
-      <nav class="controls" aria-label="Salon Kontrolleri">
-        <button class="ctrl-btn primary" id="start-call-btn" type="button" aria-label="Ses ve Kamerayı Aç" title="Ses ve Kamerayı Aç" data-tooltip="Ses ve Kamerayı Aç">
+      <nav class="controls" aria-label="Room Controls" data-i18n-attr="aria-label:controls.label">
+        <button class="ctrl-btn primary" id="start-call-btn" type="button" aria-label="Turn On Mic and Camera" title="Turn On Mic and Camera" data-tooltip="Turn On Mic and Camera" data-i18n-attr="aria-label:call.start title:call.start data-tooltip:call.start">
           <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"></path>
           </svg>
@@ -128,7 +129,7 @@
           </svg>
         </button>
 
-        <button class="ctrl-btn" id="toggle-mic-btn" type="button" disabled aria-label="Mikrofon: Açık" title="Mikrofon: Açık" data-tooltip="Mikrofonu Kapat">
+        <button class="ctrl-btn" id="toggle-mic-btn" type="button" disabled aria-label="Microphone: On" title="Microphone: On" data-tooltip="Mute Microphone" data-i18n-attr="aria-label:mic.on title:mic.on data-tooltip:mic.mute">
           <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
             <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
@@ -144,7 +145,7 @@
           </svg>
         </button>
 
-        <button class="ctrl-btn" id="toggle-cam-btn" type="button" disabled aria-label="Kamera: Açık" title="Kamera: Açık" data-tooltip="Kamerayı Kapat">
+        <button class="ctrl-btn" id="toggle-cam-btn" type="button" disabled aria-label="Camera: On" title="Camera: On" data-tooltip="Turn Off Camera" data-i18n-attr="aria-label:cam.on title:cam.on data-tooltip:cam.turnOff">
           <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m22 8-6 4 6 4V8Z"></path>
             <rect width="14" height="12" x="2" y="6" rx="2" ry="2"></rect>
@@ -156,7 +157,7 @@
           </svg>
         </button>
 
-        <button class="ctrl-btn share" id="share-screen-btn" type="button" aria-label="Ekran Paylaş" title="Ekran Paylaş" data-tooltip="Ekran Paylaş">
+        <button class="ctrl-btn share" id="share-screen-btn" type="button" aria-label="Share Screen" title="Share Screen" data-tooltip="Share Screen" data-i18n-attr="aria-label:screen.share title:screen.share data-tooltip:screen.share">
           <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect width="20" height="14" x="2" y="3" rx="2"></rect>
             <line x1="8" x2="16" y1="21" y2="21"></line>
@@ -174,7 +175,7 @@
 
         <span class="ctrl-divider" aria-hidden="true"></span>
 
-        <button class="ctrl-btn" id="toggle-chat-btn" type="button" aria-label="Sohbeti Aç/Kapat" aria-expanded="false" aria-controls="chat-panel" title="Sohbet" data-tooltip="Sohbet">
+        <button class="ctrl-btn" id="toggle-chat-btn" type="button" aria-label="Open/Close Chat" aria-expanded="false" aria-controls="chat-panel" title="Chat" data-tooltip="Chat" data-i18n-attr="aria-label:chat.toggle title:chat.title data-tooltip:chat.title">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
           </svg>
@@ -183,14 +184,14 @@
       </nav>
     </main>
 
-    <aside class="chat-panel" id="chat-panel" aria-label="Sohbet Paneli">
+    <aside class="chat-panel" id="chat-panel" aria-label="Chat Panel" data-i18n-attr="aria-label:chat.panel">
       <div class="chat-panel-inner">
         <div class="chat-header">
           <div class="chat-header-left">
-            <span class="chat-title">Sohbet</span>
-            <span class="status-pill" id="online-status">0/2 Çevrimiçi</span>
+            <span class="chat-title" data-i18n="chat.title">Chat</span>
+            <span class="status-pill" id="online-status">0/2</span>
           </div>
-          <button class="icon-close-btn" id="close-chat-btn" type="button" aria-label="Sohbeti Kapat" title="Sohbeti Kapat">
+          <button class="icon-close-btn" id="close-chat-btn" type="button" aria-label="Close Chat" title="Close Chat" data-i18n-attr="aria-label:chat.close title:chat.close">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M18 6 6 18"></path>
               <path d="m6 6 12 12"></path>
@@ -199,8 +200,8 @@
         </div>
         <div id="messages"></div>
         <form class="chat-form" id="chat-form">
-          <input id="chat-input" type="text" placeholder="Mesaj yaz..." autocomplete="off" />
-          <button class="chat-send-btn" type="submit" aria-label="Gönder" title="Gönder">
+          <input id="chat-input" type="text" placeholder="Type a message..." data-i18n-attr="placeholder:chat.placeholder" autocomplete="off" />
+          <button class="chat-send-btn" type="submit" aria-label="Send" title="Send" data-i18n-attr="aria-label:chat.send title:chat.send">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m22 2-7 20-4-9-9-4Z"></path>
               <path d="M22 2 11 13"></path>

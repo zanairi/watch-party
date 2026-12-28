@@ -93,30 +93,30 @@ function setBtnMeta(btn, label) {
 function setStartCallUI(active) {
   startCallBtn.classList.toggle('is-active', active);
   startCallBtn.disabled = active;
-  setBtnMeta(startCallBtn, active ? 'Görüşme Aktif' : 'Ses ve Kamerayı Aç');
+  setBtnMeta(startCallBtn, t(active ? 'call.active' : 'call.start'));
 }
 
 function setMicUI(enabled) {
   toggleMicBtn.classList.toggle('off', !enabled);
-  setBtnMeta(toggleMicBtn, enabled ? 'Mikrofon: Açık' : 'Mikrofon: Kapalı');
+  setBtnMeta(toggleMicBtn, t(enabled ? 'mic.on' : 'mic.off'));
 }
 
 function setCamUI(state) {
   // state: 'on' | 'off' | 'missing'
   if (state === 'missing') {
     toggleCamBtn.classList.add('off');
-    setBtnMeta(toggleCamBtn, 'Kamera: Yok');
+    setBtnMeta(toggleCamBtn, t('cam.missing'));
     return;
   }
   const isOn = state === 'on';
   toggleCamBtn.classList.toggle('off', !isOn);
-  setBtnMeta(toggleCamBtn, isOn ? 'Kamera: Açık' : 'Kamera: Kapalı');
+  setBtnMeta(toggleCamBtn, t(isOn ? 'cam.on' : 'cam.off'));
 }
 
 function setShareUI(sharing) {
   shareScreenBtn.classList.toggle('off', sharing);
   shareScreenBtn.classList.toggle('share', !sharing);
-  setBtnMeta(shareScreenBtn, sharing ? 'Paylaşımı Durdur' : 'Ekran Paylaş');
+  setBtnMeta(shareScreenBtn, t(sharing ? 'screen.stop' : 'screen.share'));
 }
 
 function setConnState(state, text) {
@@ -164,7 +164,7 @@ if (mobileQuery.addEventListener) {
 
 function syncFullscreenUI(isFs) {
   fullscreenBtn.classList.toggle('is-fullscreen', Boolean(isFs));
-  const label = isFs ? 'Tam Ekrandan Çık' : 'Tam Ekran';
+  const label = t(isFs ? 'screen.exitFullscreen' : 'screen.enterFullscreen');
   fullscreenBtn.setAttribute('aria-label', label);
   fullscreenBtn.setAttribute('title', label);
 }
@@ -194,7 +194,7 @@ function addSystemMessage(text) {
 }
 
 function addChatMessage(sender, text, timestamp) {
-  const time = new Date(timestamp).toLocaleTimeString('tr-TR', {
+  const time = new Date(timestamp).toLocaleTimeString(navigator.language, {
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -250,11 +250,11 @@ async function isRelayed(peer) {
 }
 
 async function showConnectedState(peer) {
-  setConnState('connected', 'WebRTC: Bağlı');
+  setConnState('connected', t('conn.connected'));
   try {
     const relayed = await isRelayed(peer);
     if (peer !== pc || peer.connectionState !== 'connected') return;
-    setConnState('connected', relayed ? 'WebRTC: TURN ile Bağlı' : 'WebRTC: Doğrudan Bağlı');
+    setConnState('connected', t(relayed ? 'conn.relayed' : 'conn.direct'));
   } catch (err) {
     console.warn('Failed to read the connection type:', err);
   }
@@ -276,10 +276,10 @@ function ensurePeerConnection() {
     remoteStreams.set(stream.id, stream);
 
     if (remoteScreenStreamId && stream.id === remoteScreenStreamId) {
-      showScreenStage(stream, remoteScreenLabel || 'Karşı Tarafın Ekranı', false);
+      showScreenStage(stream, remoteScreenLabel || t('screen.remote'), false);
     } else {
       remoteVideo.srcObject = stream;
-      remoteLabel.textContent = 'Karşı Taraf (Bağlı)';
+      remoteLabel.textContent = t('video.remoteConnected');
     }
   };
 
@@ -302,11 +302,11 @@ function ensurePeerConnection() {
     if (pc.connectionState === 'connected') {
       showConnectedState(pc);
     } else if (pc.connectionState === 'connecting') {
-      setConnState('connecting', 'WebRTC: Bağlanıyor...');
+      setConnState('connecting', t('conn.connecting'));
     } else if (pc.connectionState === 'disconnected') {
-      setConnState('disconnected', 'WebRTC: Bağlantı Koptu');
+      setConnState('disconnected', t('conn.disconnected'));
     } else if (pc.connectionState === 'failed') {
-      setConnState('disconnected', 'WebRTC: Bağlantı Koptu');
+      setConnState('disconnected', t('conn.disconnected'));
       if (typeof pc.restartIce === 'function') {
         pc.restartIce();
       }
@@ -327,10 +327,10 @@ function resetPeerConnection() {
   remoteScreenStreamId = null;
   remoteScreenLabel = '';
   remoteVideo.srcObject = null;
-  remoteLabel.textContent = 'Karşı Taraf (Bekleniyor)';
-  setConnState('waiting', 'WebRTC: Bekleniyor');
+  remoteLabel.textContent = t('video.remoteWaiting');
+  setConnState('waiting', t('conn.waiting'));
   if (screenStream) {
-    showScreenStage(screenStream, `${myName} ekranını paylaşıyor (Sen)`, true);
+    showScreenStage(screenStream, t('screen.own', myName), true);
   } else {
     hideScreenStage();
   }
@@ -434,7 +434,7 @@ function stopScreenShare() {
   if (remoteScreenStreamId && remoteStreams.has(remoteScreenStreamId)) {
     showScreenStage(
       remoteStreams.get(remoteScreenStreamId),
-      remoteScreenLabel || 'Karşı Tarafın Ekranı',
+      remoteScreenLabel || t('screen.remote'),
       false
     );
   } else {
@@ -498,8 +498,30 @@ function enqueueSignal(msg) {
     .catch((err) => console.error('Signal queue error:', err));
 }
 
+// Called once the microphone-only fallback has failed too, so err is about the microphone
+function describeMediaError(err) {
+  switch (err.name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return t('media.denied');
+    case 'NotReadableError':
+    case 'AbortError':
+      return t('media.micBusy');
+    case 'NotFoundError':
+      return t('media.micMissing');
+    default:
+      return t('media.failed', err.name);
+  }
+}
+
 startCallBtn.addEventListener('click', async () => {
   if (localStream) return;
+
+  // Browsers hide mediaDevices entirely on insecure (http) pages
+  if (!navigator.mediaDevices?.getUserMedia) {
+    addSystemMessage(t(window.isSecureContext ? 'media.unsupported' : 'media.insecure'));
+    return;
+  }
 
   const optimizedConstraints = {
     video: {
@@ -523,9 +545,10 @@ startCallBtn.addEventListener('click', async () => {
     } catch {
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
-        addSystemMessage('Kamera meşgul veya bulunamadı, sadece mikrofonla bağlanıldı.');
-      } catch {
-        addSystemMessage('Kamera ve mikrofon izni alınamadı.');
+        addSystemMessage(t('media.micOnly'));
+      } catch (err) {
+        console.error('Failed to open microphone:', err);
+        addSystemMessage(describeMediaError(err));
         return;
       }
     }
@@ -559,7 +582,7 @@ toggleCamBtn.addEventListener('click', () => {
 
 if (!navigator.mediaDevices?.getDisplayMedia) {
   shareScreenBtn.disabled = true;
-  setBtnMeta(shareScreenBtn, 'Bu cihaz ekran paylaşımını desteklemiyor');
+  setBtnMeta(shareScreenBtn, t('screen.unsupported'));
 }
 
 shareScreenBtn.addEventListener('click', async () => {
@@ -576,7 +599,7 @@ shareScreenBtn.addEventListener('click', async () => {
   } catch (err) {
     // NotAllowedError means the user cancelled the picker
     if (err.name !== 'NotAllowedError') {
-      addSystemMessage('Ekran paylaşımı başlatılamadı.');
+      addSystemMessage(t('screen.failed'));
     }
     return;
   }
@@ -586,7 +609,7 @@ shareScreenBtn.addEventListener('click', async () => {
     screenVideoTrack.onended = () => stopScreenShare();
   }
 
-  showScreenStage(screenStream, `${myName} ekranını paylaşıyor (Sen)`, true);
+  showScreenStage(screenStream, t('screen.own', myName), true);
   attachScreenTracks();
 
   setShareUI(true);
@@ -677,7 +700,7 @@ function connectWebSocket(isReconnect = false) {
       if (ws !== socket || socket.readyState !== 1) return;
       if (awaitingPong && roomScreen.style.display === 'flex') {
         // Half-open connection: the browser may take minutes to notice on its own
-        onlineStatus.textContent = 'Yeniden bağlanıyor...';
+        onlineStatus.textContent = t('status.reconnecting');
         onlineStatus.classList.add('is-offline');
         connectWebSocket(true);
         return;
@@ -705,9 +728,9 @@ function connectWebSocket(isReconnect = false) {
       loginSubmitBtn.disabled = false;
       lastCredentials = null;
       if (roomScreen.style.display === 'flex') {
-        addSystemMessage(msg.message);
+        addSystemMessage(t(`error.${msg.code}`));
       } else {
-        loginError.textContent = msg.message;
+        loginError.textContent = t(`error.${msg.code}`);
       }
       return;
     }
@@ -733,9 +756,9 @@ function connectWebSocket(isReconnect = false) {
         return;
       }
       if (msg.turnEnabled) {
-        addSystemMessage('Cloudflare TURN yedek kuryesi aktif.');
+        addSystemMessage(t('system.turnActive'));
       }
-      localLabel.textContent = `${myName} (Sen)`;
+      localLabel.textContent = t('video.youNamed', myName);
       loginScreen.style.display = 'none';
       roomScreen.style.display = 'flex';
       setChatOpen(!mobileQuery.matches);
@@ -745,11 +768,11 @@ function connectWebSocket(isReconnect = false) {
       return;
     }
     if (msg.type === 'presence') {
-      onlineStatus.textContent = `${msg.count}/2 Çevrimiçi`;
+      onlineStatus.textContent = t('status.online', msg.count);
       return;
     }
     if (msg.type === 'system') {
-      addSystemMessage(msg.text);
+      addSystemMessage(t(`system.${msg.event}`, msg.name));
       return;
     }
     if (msg.type === 'chat') {
@@ -781,7 +804,7 @@ function connectWebSocket(isReconnect = false) {
           remoteStreams.delete(remoteScreenStreamId);
         }
         remoteScreenStreamId = msg.streamId;
-        remoteScreenLabel = `${msg.sharer} ekranını paylaşıyor`;
+        remoteScreenLabel = t('screen.shared', msg.sharer);
         const existing = remoteStreams.get(msg.streamId);
         if (existing) {
           showScreenStage(existing, remoteScreenLabel, false);
@@ -796,7 +819,7 @@ function connectWebSocket(isReconnect = false) {
         remoteScreenStreamId = null;
         remoteScreenLabel = '';
         if (screenStream) {
-          showScreenStage(screenStream, `${myName} ekranını paylaşıyor (Sen)`, true);
+          showScreenStage(screenStream, t('screen.own', myName), true);
         } else {
           hideScreenStage();
         }
@@ -819,27 +842,27 @@ function connectWebSocket(isReconnect = false) {
       lastCredentials = null;
       resetPeerConnection();
       if (roomScreen.style.display === 'flex') {
-        addSystemMessage('Bu isimle başka bir sekmeden giriş yapıldığı için bağlantı kapatıldı.');
-        onlineStatus.textContent = 'Bağlantı Yok';
+        addSystemMessage(t('system.sessionReplaced'));
+        onlineStatus.textContent = t('status.offline');
         onlineStatus.classList.add('is-offline');
       } else {
-        loginError.textContent = 'Bu isimle başka bir sekmeden giriş yapıldı.';
+        loginError.textContent = t('error.session-replaced');
       }
       return;
     }
 
     if (lastCredentials && roomScreen.style.display === 'flex') {
-      onlineStatus.textContent = 'Yeniden bağlanıyor...';
+      onlineStatus.textContent = t('status.reconnecting');
       onlineStatus.classList.add('is-offline');
       clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(() => connectWebSocket(true), 2000);
     } else if (roomScreen.style.display === 'flex') {
-      addSystemMessage('Sunucu bağlantısı kesildi. Sayfayı yenileyip tekrar girebilirsin.');
-      onlineStatus.textContent = 'Bağlantı Yok';
+      addSystemMessage(t('system.serverLost'));
+      onlineStatus.textContent = t('status.offline');
       onlineStatus.classList.add('is-offline');
     } else if (lastCredentials && !loginError.textContent) {
       lastCredentials = null;
-      loginError.textContent = 'Sunucuya bağlanılamadı. Lütfen tekrar dene.';
+      loginError.textContent = t('error.unreachable');
     }
   });
 }
