@@ -34,8 +34,37 @@ flowchart LR
 - **Simultaneous Multi-Stream WebRTC:** Streams webcam/microphone (`getUserMedia`) and tab/system audio screen sharing (`getDisplayMedia`) concurrently on the same `RTCPeerConnection` without replacing the camera feed.
 - **Perfect Negotiation:** Assigns deterministic `polite` / `impolite` peer roles so simultaneous camera toggles, refreshes, and mid-call screen shares negotiate cleanly without offer collisions.
 - **CGNAT Traversal via Dynamic TURN:** Fetches short-lived (24h TTL) Cloudflare Realtime TURN credentials server-side only after room authentication, keeping API tokens strictly out of client code.
-- **Resilient Connection Lifecycle:** Combines 20-second server-side native `ws.ping()` heartbeats, a 10-second disconnect grace period, ghost-socket deduplication (`isAlive` + same-name session replacement), and WebSocket auto-reconnect decoupled from active WebRTC media streams. After a reconnect, both peers replay pending offers and screen-share state, so signals lost during the drop are recovered.
+- **Resilient Connection Lifecycle:** Combines 20-second server-side native `ws.ping()` heartbeats, a 10-second disconnect grace period, ghost-socket deduplication (`isAlive` + same-name session replacement), and WebSocket auto-reconnect decoupled from active WebRTC media streams. After a reconnect, both peers replay pending offers and screen-share state, and the server resends the chat messages missed during the drop from a small in-memory buffer that is cleared when the room empties.
 - **Mobile & iOS Safari Optimization:** Engineered for low thermal load and seamless mobile UX—disables live-video `backdrop-filter` compositing on touch devices, caps webcam encoding (480p / 24fps / 500 kbps) while keeping screen sharing crisp (30fps / 3 Mbps, `contentHint = 'motion'`), and implements Split-View mobile chat, `visualViewport` keyboard handling, `16px` anti-zoom inputs, `safe-area` insets, and `webkitEnterFullscreen` fallback.
+
+## AI Assistance and Manual Testing
+
+I built this project with AI assistance (Claude Code) and used it as leverage, mainly for the things I did not know I was missing.
+
+- **What the AI did:** helped write the code, prepared the latest checklist of test cases from the code, found the causes of the bugs, wrote the fixes, and checked each fix before I tested it again.
+- **What I did by hand:** ran the tests myself on a Windows PC (Opera), an Android phone (Chrome), and an iPhone, wrote down what I saw, and repeated the failed cases after the fixes. The results below come from these manual tests, not from automated or AI-run ones.
+
+The first three problems in the table came up in my own testing before that checklist existed. In the latest round I ran 20 of the 21 planned cases; six showed a problem, and all six passed when I repeated them after the fixes.
+
+| Problem found | Cause | Fix |
+| --- | --- | --- |
+| Calls dropped by themselves after 5–10 minutes, or when switching to another tab | The app ended the WebRTC call whenever the signaling WebSocket closed | Added heartbeats, automatic reconnect, and a 10-second grace period; the call now keeps running while the WebSocket reconnects |
+| iPhone overheated and the page stuttered | Blur effects were drawn over live video, and the camera had no resolution, frame rate, or bitrate limit | Removed the blur on touch devices and capped the camera at 480p / 24 fps / 500 kbps |
+| When the camera and microphone could not be opened, the message was the same whatever the reason | The code never looked at the type of the error | Separate messages for denied, busy, missing, unsupported, and insecure-page cases |
+| A blocked camera was reported as "busy or not found" | The microphone-only fallback ignored why the camera had failed | The message now follows the actual camera error |
+| On phones, error messages went unnoticed | They were written only to the chat panel, which is closed by default on small screens | Errors now also appear on the main screen while the chat is closed |
+| After allowing the camera mid-call, it stayed off until a page refresh | Joining without a camera disabled the camera button for the rest of the call | The button now asks for the camera again and adds it to the running call |
+| Chat messages sent while the other person was offline were lost | The server only forwarded messages to users connected at that moment | The server keeps the last 100 messages in memory while the room is in use and resends the missed ones |
+| The last frame of a shared screen stayed on the other side after the sharer refreshed | The other side was told only after the 10-second reconnect grace period ran out | The closing page now announces that it is leaving, so the frame is cleared at once |
+| Reading older chat messages was interrupted by every new one | The chat always scrolled to the bottom | It now scrolls only if the reader is already at the bottom |
+
+These cases passed on the first try:
+
+- **Network:** switching from Wi-Fi to mobile data mid-call (back in about 10 seconds without a refresh), calls between two different networks, and a server restart during a call
+- **Screen sharing:** both people sharing at once, leaving full screen on iPhone, and sharing system audio without echo
+- **Access and security:** a third person is refused, a second sign-in with the same name replaces the first, 10 wrong passwords within a minute block further attempts until that minute is over, HTML in chat is shown as plain text, and `.env` and `server.js` cannot be opened from the browser
+
+Not tested yet: a full two-hour film.
 
 ## Tech Stack
 

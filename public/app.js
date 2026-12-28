@@ -5,6 +5,8 @@ let lastCredentials = null;
 let pingTimer = null;
 let awaitingPong = false;
 let reconnectTimer = null;
+let lastChatTime = 0; // Time of the last chat message seen, sent on reconnect to get the missed ones
+let chatToken = null; // Proves to the server that this page was in the room
 
 // WebRTC state
 let pc = null;
@@ -37,6 +39,7 @@ const connBadge = document.getElementById('conn-badge');
 const messagesEl = document.getElementById('messages');
 const chatForm = document.getElementById('chat-form');
 const chatInput = document.getElementById('chat-input');
+const noticeEl = document.getElementById('notice');
 
 const localVideo = document.getElementById('local-video');
 const remoteVideo = document.getElementById('remote-video');
@@ -59,6 +62,18 @@ const toggleChatBtn = document.getElementById('toggle-chat-btn');
 const closeChatBtn = document.getElementById('close-chat-btn');
 const mobileQuery = window.matchMedia('(max-width: 900px)');
 let isChatOpen = !mobileQuery.matches;
+let isChatAtBottom = true;
+let noticeTimer = null;
+
+function scrollChatToBottom() {
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  isChatAtBottom = true;
+}
+
+messagesEl.addEventListener('scroll', () => {
+  const distance = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
+  isChatAtBottom = distance < 60;
+});
 
 function updateAppHeight() {
   const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
@@ -66,8 +81,8 @@ function updateAppHeight() {
   if (roomScreen.style.display === 'flex' && window.scrollY !== 0) {
     window.scrollTo(0, 0);
   }
-  if (isChatOpen) {
-    messagesEl.scrollTop = messagesEl.scrollHeight;
+  if (isChatOpen && isChatAtBottom) {
+    scrollChatToBottom();
   }
 }
 
@@ -101,16 +116,16 @@ function setMicUI(enabled) {
   setBtnMeta(toggleMicBtn, t(enabled ? 'mic.on' : 'mic.off'));
 }
 
-function setCamUI(state) {
-  // state: 'on' | 'off' | 'missing'
-  if (state === 'missing') {
-    toggleCamBtn.classList.add('off');
-    setBtnMeta(toggleCamBtn, t('cam.missing'));
-    return;
-  }
-  const isOn = state === 'on';
-  toggleCamBtn.classList.toggle('off', !isOn);
-  setBtnMeta(toggleCamBtn, t(isOn ? 'cam.on' : 'cam.off'));
+function setCamUI(enabled) {
+  toggleCamBtn.classList.toggle('off', !enabled);
+  setBtnMeta(toggleCamBtn, t(enabled ? 'cam.on' : 'cam.off'));
+}
+
+// A video element keeps its last frame when its video track goes away. Hiding it reveals the
+// placeholder behind it, and its audio keeps playing.
+function syncVideoVisibility(videoEl) {
+  const hasVideo = videoEl.srcObject?.getVideoTracks().length > 0;
+  videoEl.style.visibility = hasVideo ? '' : 'hidden';
 }
 
 function setShareUI(sharing) {
@@ -131,7 +146,8 @@ function setChatOpen(open) {
   toggleChatBtn.setAttribute('aria-expanded', String(isChatOpen));
   if (isChatOpen) {
     toggleChatBtn.classList.remove('has-unread');
-    messagesEl.scrollTop = messagesEl.scrollHeight;
+    hideNotice();
+    scrollChatToBottom();
   }
 }
 
@@ -185,13 +201,39 @@ screenVideo.addEventListener('webkitendfullscreen', () => {
   syncFullscreenUI(false);
 });
 
+// Follows new messages only when the reader is at the bottom, so older ones can be read in peace
+function appendToChat(el) {
+  const follow = isChatAtBottom;
+  messagesEl.appendChild(el);
+  if (follow) scrollChatToBottom();
+}
+
 function addSystemMessage(text) {
   const div = document.createElement('div');
   div.className = 'msg-system';
   div.textContent = text;
-  messagesEl.appendChild(div);
-  messagesEl.scrollTop = messagesEl.scrollHeight;
+  appendToChat(div);
 }
+
+function hideNotice() {
+  clearTimeout(noticeTimer);
+  noticeEl.hidden = true;
+}
+
+// For problems the user has to know about: stays visible even while the chat panel is closed
+function showNotice(text) {
+  addSystemMessage(text);
+  if (isChatOpen) {
+    scrollChatToBottom();
+    return;
+  }
+  noticeEl.textContent = text;
+  noticeEl.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(hideNotice, 12000);
+}
+
+noticeEl.addEventListener('click', hideNotice);
 
 function addChatMessage(sender, text, timestamp) {
   const time = new Date(timestamp).toLocaleTimeString(navigator.language, {
@@ -210,8 +252,8 @@ function addChatMessage(sender, text, timestamp) {
 
   wrap.appendChild(meta);
   wrap.appendChild(body);
-  messagesEl.appendChild(wrap);
-  messagesEl.scrollTop = messagesEl.scrollHeight;
+  appendToChat(wrap);
+  if (sender === myName) scrollChatToBottom();
 }
 
 function showScreenStage(stream, labelText, isOwnPreview) {
@@ -279,6 +321,10 @@ function ensurePeerConnection() {
       showScreenStage(stream, remoteScreenLabel || t('screen.remote'), false);
     } else {
       remoteVideo.srcObject = stream;
+      syncVideoVisibility(remoteVideo);
+      stream.onremovetrack = () => {
+        if (remoteVideo.srcObject === stream) syncVideoVisibility(remoteVideo);
+      };
       remoteLabel.textContent = t('video.remoteConnected');
     }
   };
@@ -498,6 +544,22 @@ function enqueueSignal(msg) {
     .catch((err) => console.error('Signal queue error:', err));
 }
 
+// Called when only the camera failed: the microphone works, or the camera was asked for on its own
+function describeCameraError(err) {
+  switch (err.name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return t('media.camDenied');
+    case 'NotReadableError':
+    case 'AbortError':
+      return t('media.camBusy');
+    case 'NotFoundError':
+      return t('media.camMissing');
+    default:
+      return t('media.camFailed', err.name);
+  }
+}
+
 // Called once the microphone-only fallback has failed too, so err is about the microphone
 function describeMediaError(err) {
   switch (err.name) {
@@ -514,71 +576,127 @@ function describeMediaError(err) {
   }
 }
 
+const MEDIA_CONSTRAINTS = {
+  video: {
+    width: { ideal: 640, max: 854 },
+    height: { ideal: 360, max: 480 },
+    frameRate: { ideal: 24, max: 24 },
+    facingMode: 'user',
+  },
+  audio: {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  },
+};
+
+function showLocalVideo() {
+  localVideo.srcObject = localStream;
+  syncVideoVisibility(localVideo);
+}
+
+// 'ended' means the device was unplugged or its permission was taken back
+function watchLocalTrack(track) {
+  track.addEventListener('ended', () => {
+    localStream.removeTrack(track);
+    const sender = pc?.getSenders().find((s) => s.track === track);
+    if (sender) pc.removeTrack(sender);
+
+    if (track.kind === 'video') {
+      showLocalVideo();
+      setCamUI(false);
+      showNotice(t('media.camLost'));
+    } else {
+      setMicUI(false);
+      showNotice(t('media.micLost'));
+    }
+  });
+}
+
+async function openDevice(kind) {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ [kind]: MEDIA_CONSTRAINTS[kind] });
+  } catch (err) {
+    if (err.name !== 'OverconstrainedError') throw err;
+    return navigator.mediaDevices.getUserMedia({ [kind]: true });
+  }
+}
+
+// Turns the track on or off. Without a track (refused at first, or lost since) it asks for the
+// device again, so nobody has to refresh the page and drop the call.
+async function toggleLocalTrack(kind) {
+  if (!localStream) return;
+  const isVideo = kind === 'video';
+  const setUI = isVideo ? setCamUI : setMicUI;
+
+  const track = localStream.getTracks().find((item) => item.kind === kind);
+  if (track) {
+    track.enabled = !track.enabled;
+    setUI(track.enabled);
+    return;
+  }
+
+  const btn = isVideo ? toggleCamBtn : toggleMicBtn;
+  btn.disabled = true; // One request at a time while the permission prompt is open
+  try {
+    const [newTrack] = (await openDevice(kind)).getTracks();
+    localStream.addTrack(newTrack);
+    watchLocalTrack(newTrack);
+    attachLocalTracks();
+    if (isVideo) showLocalVideo();
+    setUI(true);
+    hideNotice();
+  } catch (err) {
+    console.error(`Failed to reopen ${kind}:`, err);
+    showNotice(isVideo ? describeCameraError(err) : describeMediaError(err));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 startCallBtn.addEventListener('click', async () => {
   if (localStream) return;
 
   // Browsers hide mediaDevices entirely on insecure (http) pages
   if (!navigator.mediaDevices?.getUserMedia) {
-    addSystemMessage(t(window.isSecureContext ? 'media.unsupported' : 'media.insecure'));
+    showNotice(t(window.isSecureContext ? 'media.unsupported' : 'media.insecure'));
     return;
   }
 
-  const optimizedConstraints = {
-    video: {
-      width: { ideal: 640, max: 854 },
-      height: { ideal: 360, max: 480 },
-      frameRate: { ideal: 24, max: 24 },
-      facingMode: 'user',
-    },
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-  };
-
+  // A second click while the prompt is open would open a second microphone that the mute button misses
+  startCallBtn.disabled = true;
   try {
-    localStream = await navigator.mediaDevices.getUserMedia(optimizedConstraints);
+    localStream = await navigator.mediaDevices.getUserMedia(MEDIA_CONSTRAINTS);
   } catch {
     try {
       localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-    } catch {
+    } catch (cameraErr) {
       try {
         localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
-        addSystemMessage(t('media.micOnly'));
+        console.warn('Failed to open camera:', cameraErr);
+        showNotice(describeCameraError(cameraErr));
       } catch (err) {
         console.error('Failed to open microphone:', err);
-        addSystemMessage(describeMediaError(err));
+        showNotice(describeMediaError(err));
+        startCallBtn.disabled = false;
         return;
       }
     }
   }
 
-  localVideo.srcObject = localStream;
+  localStream.getTracks().forEach(watchLocalTrack);
+  showLocalVideo();
   attachLocalTracks();
 
   setStartCallUI(true);
-  const hasAudio = localStream.getAudioTracks().length > 0;
-  const hasVideo = localStream.getVideoTracks().length > 0;
-  toggleMicBtn.disabled = !hasAudio;
-  toggleCamBtn.disabled = !hasVideo;
-  if (hasAudio) setMicUI(true);
-  setCamUI(hasVideo ? 'on' : 'missing');
+  toggleMicBtn.disabled = false;
+  toggleCamBtn.disabled = false;
+  setMicUI(localStream.getAudioTracks().length > 0);
+  setCamUI(localStream.getVideoTracks().length > 0);
 });
 
-toggleMicBtn.addEventListener('click', () => {
-  const track = localStream?.getAudioTracks()[0];
-  if (!track) return;
-  track.enabled = !track.enabled;
-  setMicUI(track.enabled);
-});
-
-toggleCamBtn.addEventListener('click', () => {
-  const track = localStream?.getVideoTracks()[0];
-  if (!track) return;
-  track.enabled = !track.enabled;
-  setCamUI(track.enabled ? 'on' : 'off');
-});
+toggleMicBtn.addEventListener('click', () => toggleLocalTrack('audio'));
+toggleCamBtn.addEventListener('click', () => toggleLocalTrack('video'));
 
 if (!navigator.mediaDevices?.getDisplayMedia) {
   shareScreenBtn.disabled = true;
@@ -599,7 +717,7 @@ shareScreenBtn.addEventListener('click', async () => {
   } catch (err) {
     // NotAllowedError means the user cancelled the picker
     if (err.name !== 'NotAllowedError') {
-      addSystemMessage(t('screen.failed'));
+      showNotice(t('screen.failed'));
     }
     return;
   }
@@ -691,6 +809,8 @@ function connectWebSocket(isReconnect = false) {
         name: lastCredentials.name,
         password: lastCredentials.password,
         reconnect: isReconnect,
+        lastChatTime: isReconnect ? lastChatTime : undefined,
+        chatToken: isReconnect ? chatToken : undefined,
       })
     );
 
@@ -728,7 +848,7 @@ function connectWebSocket(isReconnect = false) {
       loginSubmitBtn.disabled = false;
       lastCredentials = null;
       if (roomScreen.style.display === 'flex') {
-        addSystemMessage(t(`error.${msg.code}`));
+        showNotice(t(`error.${msg.code}`));
       } else {
         loginError.textContent = t(`error.${msg.code}`);
       }
@@ -739,6 +859,7 @@ function connectWebSocket(isReconnect = false) {
       const wasInRoom = roomScreen.style.display === 'flex';
       myName = msg.name;
       isPolite = msg.polite;
+      chatToken = msg.chatToken;
       if (Array.isArray(msg.iceServers) && msg.iceServers.length) {
         rtcConfig.iceServers = msg.iceServers;
       }
@@ -776,6 +897,7 @@ function connectWebSocket(isReconnect = false) {
       return;
     }
     if (msg.type === 'chat') {
+      lastChatTime = msg.time;
       addChatMessage(msg.sender, msg.text, msg.time);
       if (!isChatOpen) {
         toggleChatBtn.classList.add('has-unread');
@@ -842,7 +964,7 @@ function connectWebSocket(isReconnect = false) {
       lastCredentials = null;
       resetPeerConnection();
       if (roomScreen.style.display === 'flex') {
-        addSystemMessage(t('system.sessionReplaced'));
+        showNotice(t('system.sessionReplaced'));
         onlineStatus.textContent = t('status.offline');
         onlineStatus.classList.add('is-offline');
       } else {
@@ -857,7 +979,7 @@ function connectWebSocket(isReconnect = false) {
       clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(() => connectWebSocket(true), 2000);
     } else if (roomScreen.style.display === 'flex') {
-      addSystemMessage(t('system.serverLost'));
+      showNotice(t('system.serverLost'));
       onlineStatus.textContent = t('status.offline');
       onlineStatus.classList.add('is-offline');
     } else if (lastCredentials && !loginError.textContent) {
@@ -866,6 +988,14 @@ function connectWebSocket(isReconnect = false) {
     }
   });
 }
+
+// Refreshing or closing the page ends its media. Without this, the other side would keep looking at
+// the last frame until the server's grace period runs out.
+window.addEventListener('pagehide', () => {
+  if (!ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: 'leaving' }));
+  ws.close();
+});
 
 loginForm.addEventListener('submit', (e) => {
   e.preventDefault();

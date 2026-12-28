@@ -32,20 +32,27 @@ const HEARTBEAT_MS = 20000;
 const JOIN_TIMEOUT_MS = 15000; // Drop sockets that never authenticate
 const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
 const MAX_FAILED_ATTEMPTS = 10;
+const MAX_CHAT_HISTORY = 100;
 
 const DEFAULT_STUN = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
 
-// Active connections: ws -> { name, nameKey, polite, joining, wasPresent, needsReset }
+// Active connections: ws -> { name, nameKey, polite, joining, wasPresent, needsReset, chatToken }
 // wasPresent: the peer already knows this user, so a drop while joining must still be announced
 // needsReset: the peer's session changed while this user was away, so a silent resume is impossible
 const clients = new Map();
-// Disconnected users within grace window: nameKey -> { timer, name, polite, needsReset }
+// Disconnected users within grace window: nameKey -> { timer, name, polite, needsReset, chatToken }
 const pendingLeaves = new Map();
 // Failed join attempts per IP: ip -> { count, resetAt }
 const failedJoinAttempts = new Map();
+// Recent chat messages, so a user who drops can catch up. Cleared as soon as the room is empty.
+const chatHistory = [];
+let lastChatTime = 0;
+// Random token -> time of the join it was issued for. A returning page proves with its token that it
+// was in the room; without one the server hands out no earlier messages.
+const chatTokens = new Map();
 
 function isValidPassword(candidate) {
   const candidateHash = crypto.createHash('sha256').update(String(candidate), 'utf8').digest();
@@ -183,6 +190,21 @@ function markAbsentUsersForReset() {
   }
 }
 
+function clearChatIfRoomEmpty() {
+  if (clients.size === 0 && pendingLeaves.size === 0) {
+    chatHistory.length = 0;
+    chatTokens.clear();
+  }
+}
+
+// Once someone new takes the place of a user who left, that user must not get the new pair's messages
+function forgetAbsentChatTokens() {
+  const present = new Set([...clients.values(), ...pendingLeaves.values()].map((info) => info.chatToken));
+  for (const token of chatTokens.keys()) {
+    if (!present.has(token)) chatTokens.delete(token);
+  }
+}
+
 function broadcastPresence() {
   const users = getActiveUsers();
   broadcast({ type: 'presence', count: users.length, users });
@@ -254,6 +276,7 @@ wss.on('connection', (ws, req) => {
       let isSilentReconnect = false;
       let wasPresent = false;
       let needsReset = false;
+      let displacedToken = null;
 
       // Replace any lingering socket registered under the same name
       for (const [oldWs, oldInfo] of clients.entries()) {
@@ -262,6 +285,7 @@ wss.on('connection', (ws, req) => {
           polite = oldInfo.polite;
           wasPresent = !oldInfo.joining || oldInfo.wasPresent;
           needsReset = oldInfo.needsReset;
+          displacedToken = oldInfo.chatToken;
           isSilentReconnect = Boolean(msg.reconnect);
           try {
             oldWs.close(4000, 'Session replaced');
@@ -283,6 +307,7 @@ wss.on('connection', (ws, req) => {
         polite = pending.polite;
         wasPresent = true;
         needsReset = pending.needsReset;
+        displacedToken = pending.chatToken;
         isSilentReconnect = Boolean(msg.reconnect);
       }
 
@@ -292,7 +317,8 @@ wss.on('connection', (ws, req) => {
         return ws.close();
       }
 
-      if (polite === undefined) {
+      const takesNewSlot = polite === undefined;
+      if (takesNewSlot) {
         const other = Array.from(clients.values())[0] || Array.from(pendingLeaves.values())[0];
         polite = other ? !other.polite : true;
       } else {
@@ -303,8 +329,15 @@ wss.on('connection', (ws, req) => {
       }
 
       // Reserve the participant slot before awaiting external TURN API
-      const participant = { name, nameKey, polite, joining: true, wasPresent, needsReset };
+      const participant = { name, nameKey, polite, joining: true, wasPresent, needsReset, chatToken: null };
+      const isKnownPage = chatTokens.has(asText(msg.chatToken));
+      if (isKnownPage) participant.chatToken = msg.chatToken;
       clients.set(ws, participant);
+      if (takesNewSlot) {
+        forgetAbsentChatTokens();
+      } else if (displacedToken !== participant.chatToken) {
+        chatTokens.delete(displacedToken); // A name proves nothing: only the token's own page may keep it
+      }
 
       const { iceServers, turnEnabled } = await getIceServers();
 
@@ -313,7 +346,14 @@ wss.on('connection', (ws, req) => {
       if (ws.readyState !== 1 || clients.get(ws) !== participant) return;
 
       participant.joining = false;
-      if (participant.needsReset) isSilentReconnect = false;
+      if (participant.needsReset) {
+        isSilentReconnect = false;
+        participant.needsReset = false; // This join is the reset; later drops may resume silently
+      }
+      if (!isKnownPage) {
+        participant.chatToken = crypto.randomUUID();
+        chatTokens.set(participant.chatToken, lastChatTime);
+      }
 
       ws.send(
         JSON.stringify({
@@ -323,8 +363,17 @@ wss.on('connection', (ws, req) => {
           iceServers,
           turnEnabled,
           reconnected: isSilentReconnect,
+          chatToken: participant.chatToken,
         })
       );
+
+      // Resend what a returning page missed, but never anything from before it first joined
+      if (isKnownPage && typeof msg.lastChatTime === 'number') {
+        const since = Math.max(chatTokens.get(participant.chatToken), msg.lastChatTime);
+        for (const chat of chatHistory) {
+          if (chat.time > since) ws.send(JSON.stringify(chat));
+        }
+      }
 
       if (isSilentReconnect) {
         // Signals relayed while this user was away were lost; ask the peer to resend
@@ -346,7 +395,12 @@ wss.on('connection', (ws, req) => {
       const text = asText(msg.text).trim().slice(0, 1000);
       if (!text) return;
 
-      broadcast({ type: 'chat', sender: sender.name, text, time: Date.now() });
+      // Strictly increasing, so clients can use the time of the last message they saw as a cursor
+      lastChatTime = Math.max(Date.now(), lastChatTime + 1);
+      const chat = { type: 'chat', sender: sender.name, text, time: lastChatTime };
+      chatHistory.push(chat);
+      if (chatHistory.length > MAX_CHAT_HISTORY) chatHistory.shift();
+      broadcast(chat);
       return;
     }
 
@@ -368,6 +422,14 @@ wss.on('connection', (ws, req) => {
         active: Boolean(msg.active),
         sharer: sender.name,
       });
+      return;
+    }
+
+    // 5) The page is closing, so its media is gone for good: let the peer clear it at once.
+    // The slot stays reserved for the grace period, but coming back takes a full rejoin.
+    if (msg.type === 'leaving') {
+      sender.needsReset = true;
+      sendToOther(ws, { type: 'peer-left' });
     }
   });
 
@@ -377,7 +439,10 @@ wss.on('connection', (ws, req) => {
     if (!leaving) return;
 
     clients.delete(ws);
-    if (leaving.joining && !leaving.wasPresent) return;
+    if (leaving.joining && !leaving.wasPresent) {
+      clearChatIfRoomEmpty();
+      return;
+    }
 
     const existingPending = pendingLeaves.get(leaving.nameKey);
     if (existingPending) {
@@ -386,6 +451,7 @@ wss.on('connection', (ws, req) => {
 
     const timer = setTimeout(() => {
       pendingLeaves.delete(leaving.nameKey);
+      clearChatIfRoomEmpty();
       markAbsentUsersForReset();
       sendToOther(ws, { type: 'peer-left' });
       broadcast({ type: 'system', event: 'left', name: leaving.name });
@@ -397,6 +463,7 @@ wss.on('connection', (ws, req) => {
       name: leaving.name,
       polite: leaving.polite,
       needsReset: leaving.needsReset,
+      chatToken: leaving.chatToken,
     });
   });
 });

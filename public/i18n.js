@@ -46,7 +46,6 @@ const STRINGS = {
     'mic.mute': 'Mute Microphone',
     'cam.on': 'Camera: On',
     'cam.off': 'Camera: Off',
-    'cam.missing': 'Camera: None',
     'cam.turnOff': 'Turn Off Camera',
 
     'media.denied':
@@ -58,7 +57,15 @@ const STRINGS = {
       'This browser does not support camera and microphone access. Open the site in Chrome, Edge, or Safari.',
     'media.insecure':
       'The camera and microphone are blocked because the connection is not secure. Open the address that starts with https://.',
-    'media.micOnly': 'The camera is busy or was not found, so you joined with the microphone only.',
+    'media.camDenied':
+      'Camera access was not granted, so you joined with the microphone only. Allow the camera in the site settings of your browser and in the browser permissions of your device settings, then press the camera button.',
+    'media.camBusy':
+      'Could not start the camera, so you joined with the microphone only. Another app may be using it; close that app and press the camera button.',
+    'media.camMissing': 'No camera was found on this device, so you joined with the microphone only.',
+    'media.camFailed': (errorName) =>
+      `Could not open the camera (${errorName}), so you joined with the microphone only.`,
+    'media.camLost': 'The camera was disconnected. Press the camera button to turn it back on.',
+    'media.micLost': 'The microphone was disconnected. Press the microphone button to turn it back on.',
 
     'chat.title': 'Chat',
     'chat.panel': 'Chat Panel',
@@ -130,7 +137,6 @@ const STRINGS = {
     'mic.mute': 'Mikrofonu Kapat',
     'cam.on': 'Kamera: Açık',
     'cam.off': 'Kamera: Kapalı',
-    'cam.missing': 'Kamera: Yok',
     'cam.turnOff': 'Kamerayı Kapat',
 
     'media.denied':
@@ -142,7 +148,14 @@ const STRINGS = {
       'Bu tarayıcı kamera ve mikrofonu desteklemiyor. Siteyi Chrome, Edge veya Safari ile aç.',
     'media.insecure':
       'Bağlantı güvenli olmadığı için kamera ve mikrofon açılamıyor. Siteyi https:// ile başlayan adresten aç.',
-    'media.micOnly': 'Kamera meşgul veya bulunamadı, sadece mikrofonla bağlanıldı.',
+    'media.camDenied':
+      'Kamera izni verilmediği için sadece mikrofonla bağlanıldı. Hem tarayıcının site ayarlarından hem de cihaz ayarlarındaki tarayıcı izinlerinden kameraya izin ver, sonra kamera düğmesine bas.',
+    'media.camBusy':
+      'Kamera başlatılamadığı için sadece mikrofonla bağlanıldı. Başka bir uygulama kullanıyor olabilir; onu kapatıp kamera düğmesine bas.',
+    'media.camMissing': 'Bu cihazda kamera bulunamadığı için sadece mikrofonla bağlanıldı.',
+    'media.camFailed': (errorName) => `Kamera açılamadığı için sadece mikrofonla bağlanıldı (${errorName}).`,
+    'media.camLost': 'Kamera bağlantısı kesildi. Yeniden açmak için kamera düğmesine bas.',
+    'media.micLost': 'Mikrofon bağlantısı kesildi. Yeniden açmak için mikrofon düğmesine bas.',
 
     'chat.title': 'Sohbet',
     'chat.panel': 'Sohbet Paneli',
